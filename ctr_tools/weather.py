@@ -32,6 +32,7 @@ TIGER = ('t132_tiger_temple.pak', 'maps/Octane/T132_Tiger_Temple/T132_Tiger_Temp
 BLIZZ = ('t141_blizzard_bluff.pak', 'maps/Octane/T141_Blizzard_Bluff/T141_Blizzard_Bluff_VFX.igz')
 COCO = ('t131_coco_park.pak', 'maps/Octane/T131_Coco_Park/T131_Coco_Park_VFX_Core.igz')
 COCO_F = ('t131_coco_park.pak', 'maps/Octane/T131_Coco_Park/T131_Coco_Park_VFX_Forever.igz')
+INFERNO = ('t211_inferno_island.pak', 'maps/Octane/T211_Inferno_Island/T211_Inferno_Island_VFX.igz')
 CAVES = ('t113_mystery_caves.pak', 'maps/Octane/T113_Mystery_Caves/T113_Mystery_Caves_VFX_core.igz')
 RAIN = [(*TIGER, 'ctr_t132_weather_rain_screen_volume', 30, 0.0, 0, 120),
         (*TIGER, 'ctr_t132_weather_rain_screen_volume_sub_a', 30, 0.0, 15, 120),
@@ -46,9 +47,35 @@ PRESETS = {
     'leaves':   {'label': 'Feuilles qui tombent', 'layers': [(*COCO, 'ctr_t131_fallingleaves_pink', 70, 39.0, 0, 60)]},
     'fireflies': {'label': 'Lucioles', 'layers': [(*CAVES, 'ctr_t113_fireflies', 60, 2.0, 10, 60)]},
     'pollen':   {'label': 'Pollen', 'layers': [(*COCO_F, 'ctr_t131_ambient_pollen', 100, 0.0, 0, 40)]},
+    # 2026-11-29 (demande : « la pluie de cendres en fusion volcanique ») : cendres du ciel de Barin Ruins (16 emetteurs a
+    # ~100 m les uns des autres autour de la piste) + petites braises de lave d'Inferno Island (~30 m au-dessus du sol)
+    'ash':      {'label': 'Pluie de cendres volcaniques', 'layers': [
+        ('t222_barin_ruins.pak', 'maps/Octane/T222_Barin_Ruins/T222_Barin_Ruins_VFX.igz', 'ctr_t222_sky_ashes', 100, -10.0, 40, 60),
+        ('t211_inferno_island.pak', 'maps/Octane/T211_Inferno_Island/T211_Inferno_Island_VFX_SP.igz', 'ctr_t211_lava_motes_small', 120, 30.0, 25, 40),
+        # 2026-11-29 (« pourquoi les poussieres ne sont pas lumineuses en rouge ? ») : braises rouges lumineuses d'Inferno Island,
+        # releve de la piste d'origine (scratchpad motes_rel.py) : « close » 9 emetteurs ~2 m sous la route, ~100 m a cote, a
+        # ~160 m les uns des autres ; « huge » 2 a +8 m ; « startingline » 4 pres du depart. Rapproches de la route ici
+        (*INFERNO, 'ctr_t211_lava_motes_close', 90, 0.0, 30, 40),
+        (*INFERNO, 'ctr_t211_lava_motes_huge', 170, 8.0, 50, 20),
+        (*INFERNO, 'ctr_t211_lava_motes_startingline', 0, 4.0, 0, 1)]},
 }
-DENSITY = {'low': 1.6, 'normal': 1.0, 'high': 0.7}          # multiplicateur de l'espacement
-MAX_TOTAL = 260                                               # entites ajoutees au plus (memoire du jeu)
+DENSITY = {'low': 1.6, 'normal': 1.0, 'high': 0.7}          # multiplicateur de l'espacement (anciens reglages)
+MAX_TOTAL = 260                                               # entites ajoutees au plus a 100 % (memoire du jeu)
+# intensite en pourcentage (2026-11-29, demande : « jusqu'a 300 % pour que ce soit plus intense en jeu ») : espacement
+# divise d'autant, plafonds (par couche et total) multiplies d'autant au-dela de 100 %, jamais plus de HARD_MAX entites
+PERCENT_RANGE = (25, 300)
+HARD_MAX = 700
+
+
+def percent_of(density):
+    """Intensite en % (25 a 300) d'un reglage : nombre, ou ancien nom (low / normal / high)."""
+    if isinstance(density, str) and density in DENSITY:
+        return round(100 / DENSITY[density])
+    try:
+        v = float(density)
+    except (TypeError, ValueError):
+        return 100
+    return int(min(PERCENT_RANGE[1], max(PERCENT_RANGE[0], round(v))))
 
 
 def donor_entity(z, effect):
@@ -103,10 +130,13 @@ def plan(preset, density, paths):
     """[(couche, [positions en po])] de la meteo choisie sur ce trace."""
     if preset not in PRESETS:
         return []
-    mult = DENSITY.get(density, 1.0)
+    pct = percent_of(density)
+    mult = 100.0 / pct
+    grow = max(1.0, pct / 100.0)                          # plafonds agrandis au-dela de 100 %
     out = []
     for layer in PRESETS[preset]['layers']:
         pak, logical, effect, every, dz, side, cap = layer
+        cap = int(cap * grow)
         if not every:
             P = next((p for p in paths if len(p)), None)
             pos = [[float(P[0][0]), float(P[0][1]), float(P[0][2]) + dz * IN]] if P is not None else []
@@ -119,8 +149,9 @@ def plan(preset, density, paths):
             pos = [[x, y, z + dz * IN] for x, y, z in pos]
         out.append((layer, pos))
     total = sum(len(p) for _, p in out)
-    if total > MAX_TOTAL:                                 # coupe proportionnelle (une fois au depart garde)
-        f = MAX_TOTAL / total
+    limit = min(HARD_MAX, int(MAX_TOTAL * grow))
+    if total > limit:                                     # coupe proportionnelle (une fois au depart garde)
+        f = limit / total
         out = [(l, p if len(p) <= 1 else p[::max(1, round(1 / f))]) for l, p in out]
     return out
 

@@ -78,6 +78,8 @@ import octr_export  # noqa: E402
 octr_export.bind(sys.modules[__name__])                # export en mod pour le portage PC (OCTR)
 import start_finish  # noqa: E402
 import teleport  # noqa: E402
+import sky_image  # noqa: E402
+import secret_passage  # noqa: E402
 import texture_build  # noqa: E402
 import walls  # noqa: E402
 from collision import decode_compressed_mesh, transform  # noqa: E402
@@ -267,7 +269,7 @@ def load_track(track):
             'starting_splines': starting, 'start_grid': grid, 'player_start': player_start, 'crates': crates,
             'teleporters': teleporters_of(track, ed), 'portals': portals_of(track, ed), 'flyby': flyby_info(track), 'original_start': original_start(track),
             'collision': load_collision(track), 'fall_zones': read_fall_zones(track), 'cam_zones': read_cam_zones(track),
-            'grav_zones': read_grav_zones(track), 'ai_total_max': ai_total_max(track),
+            'grav_zones': read_grav_zones(track), 'secret_doors': read_secret_doors(track), 'ai_total_max': ai_total_max(track),
             # parcours deja cree depuis la route (« Créer le parcours » / generation : route memorisee) : une map
             # importee sans parcours doit d'abord le creer (2026-11-16)
             'course_done': os.path.exists(road_source_path(track))}
@@ -311,8 +313,8 @@ def read_fall_zones(track):
         return []
     out = []
     for name, ent in dz.root_objects():
-        if not name or dz.objects.get(ent) not in DESIGN_ENTITY_TYPES:
-            continue
+        if not name or dz.objects.get(ent) not in DESIGN_ENTITY_TYPES or name.startswith(secret_passage.PREFIX):
+            continue                      # (bande de reapparition d'un passage secret : pas une zone de chute, 2026-11-28)
         rt = _component(dz, ent, 'CRespawnTriggerComponentData')
         box = _component(dz, ent, 'CTriggerVolumeBoxComponentData') if rt is not None else None
         if box is None:
@@ -618,6 +620,175 @@ def grav_install_files(track):
         return [], {}
     copies = {} if library.available(ARCHIVES, GRAV_SCRIPT, track_pak(track)) else {GRAV_SCRIPT: GRAV_DONOR[0]}
     return [('vsc', GRAV_SCRIPT)], copies
+
+
+# -- passages secrets (2026-11-28) : objet qui se deplace quand une arme le touche, puis revient (Tiger Temple). Les 4
+# entites du _Power_Up de Tiger Temple (mur, spline, declencheur reseau, bande de reapparition) copiees dans le _Design de
+# la piste (secret_passage.py). Deux sortes : le mur de pierre du jeu, ou un objet du decor (modele importe / bibliotheque)
+# dont le mur mobile prend le modele et la pose ; lien {file, id} vers l'objet dans <piste>_secret_objects.json (l'objet
+# fixe est cache a l'installation, sa collision fixe retiree par l'editeur : type de sol « aucun »).
+def _secret_links_path(track):
+    return os.path.join(OUT_DIR, f'{track}_secret_objects.json')
+
+
+def read_secret_links(track):
+    try:
+        d = json.load(open(_secret_links_path(track)))
+        return {k: v for k, v in d.items() if isinstance(v, dict) and 'file' in v and 'id' in v}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+def read_secret_doors(track):
+    try:
+        dz = IgzFile(base_file(track, start_finish.design_file(track))[0])
+    except KeyError:
+        return []
+    links = read_secret_links(track)
+    out = []
+    for d in secret_passage.read_doors(dz):
+        if d['pos'][2] < FAR_BELOW / 2:
+            continue
+        if d['kind'] == 'object':
+            d['obj'] = links.get(d['name'])
+        out.append(d)
+    return out
+
+
+def write_secret_doors(track, doors):
+    """[{name (absent : nouveau), deleted, kind 'wall' : pos, yaw, width, thick, height (m), move (po) | kind 'object' :
+    obj {file, id}, model (chemin logique), pos, euler, scale, bbox, move}] -> _Design enregistre + liens objets."""
+    logical = start_finish.design_file(track)
+    data = base_file(track, logical)[0]
+    spec = []
+    for d in doors:
+        if d.get('deleted'):
+            spec.append({'name': d.get('name'), 'deleted': True})
+        elif d.get('kind') == 'object':
+            lg = model_logical_path(d['model']) if ':' in d['model'] else d['model']
+            bbox = d.get('bbox')
+            if not bbox:                                   # objet pas charge dans la page : boite lue sur le modele
+                P = np.asarray(model_mesh(model_bytes(track, lg))[0], np.float64).reshape(-1, 3)
+                bbox = [P.min(0).tolist(), P.max(0).tolist()]
+            spec.append({**d, 'model': lg, 'bbox': bbox})
+        else:
+            euler, scale, bbox = secret_passage.wall_spec(d)
+            spec.append({'name': d.get('name'), 'pos': d['pos'], 'euler': euler, 'scale': scale, 'bbox': bbox,
+                         'move': d.get('move') or secret_passage.default_move(bbox, scale, euler, 'down'),
+                         'model': secret_passage.WALL_MODEL})
+    src = secret_passage.donor(lambda lg, pak: pak_tool.read_latest(ARCHIVES, lg, pak)[0]) \
+        if any(not d.get('name') and not d.get('deleted') for d in spec) else None
+    out, rep, names = secret_passage.write_doors(data, spec, os.path.splitext(os.path.basename(logical))[0], src)
+    open(saved_path(logical), 'wb').write(out)
+    links = {k: v for k, v in read_secret_links(track).items()
+             if not any(d.get('name') == k and d.get('deleted') for d in doors)}
+    for base, i in names.items():
+        d = doors[i]
+        if d.get('kind') == 'object' and isinstance(d.get('obj'), dict):
+            links[base] = {'file': d['obj']['file'], 'id': int(d['obj']['id'])}
+        else:
+            links.pop(base, None)
+    p = _secret_links_path(track)
+    if links:
+        json.dump(links, open(p, 'w'))
+    elif os.path.exists(p):
+        os.remove(p)
+    return [rep]
+
+
+def secret_install_files(track):
+    """(entrees du manifeste, {fichier: archive source}, {fichier: octets fabriques}) si le _Design a des passages.
+    Mur de pierre : modele, collision, materiaux, textures de Tiger Temple. Objet : son modele (deja installe avec le
+    decor) + sa collision mobile <modele>.hkx (celle du jeu si le modele en a une, sinon fabriquee)."""
+    try:
+        data = base_file(track, start_finish.design_file(track))[0]
+    except KeyError:
+        return [], {}, {}
+    if not secret_passage.has_doors(data):
+        return [], {}, {}
+    doors = secret_passage.read_doors(IgzFile(data))
+    rows = [('vsc', secret_passage.SCRIPT)]
+    copies, made = {}, {}
+    t132 = lambda lg: pak_tool.read_latest(ARCHIVES, lg, secret_passage.DONOR_PAK)[0]
+    # banque de sons de Tiger Temple (+ ses sons) : dependance du script (TDEP) ; absente, le script ne se charge pas
+    # et la piste charge sans fin (2026-11-28, journal : « Required file gate_wall_open_behavior.igz failed to load »).
+    # Tiny Temple et Thunder Struck la chargent de la meme facon (lignes sound_bank / sound_sample du manifeste).
+    rows += secret_passage.bank_rows(t132(f'packages/generated/maps/Octane/T132_Tiger_Temple/T132_Tiger_Temple_pkg.igz'))
+    if any(d['kind'] == 'wall' for d in doors):
+        rows += [(t, lg) for t, lg in library.dependencies(t132, secret_passage.WALL_MODEL)]
+        rows.append(('havokrigidbody', secret_passage.HKX_TEMPLATE))
+    template = None
+    for model in sorted({d['model'] for d in doors if d['kind'] == 'object'}):
+        hkx = secret_passage.hkx_logical(model)
+        rows += secret_passage.install_rows(model)
+        if not model.lower().startswith(f'models/{CUSTOM_DIR.lower()}/') and library.find_pak(ARCHIVES, hkx) is not None:
+            continue                                   # modele du jeu avec sa propre collision mobile : reprise
+        if template is None:
+            template = t132(secret_passage.HKX_TEMPLATE)
+        pos, idx = model_mesh(model_bytes(track, model))
+        made[hkx] = secret_passage.collision_hkx(template, pos, idx)
+    for _, lg in rows:
+        if lg.lower() in {k.lower() for k in made} or lg.lower().startswith(f'models/{CUSTOM_DIR.lower()}/'):
+            continue
+        if not library.available(ARCHIVES, lg, track_pak(track)):
+            src = library.find_pak(ARCHIVES, lg, (secret_passage.DONOR_PAK,))
+            if src is None:
+                raise KeyError(f'fichier du passage secret introuvable dans les archives : {lg}')
+            copies[lg] = src
+    seen, entries = set(), []
+    for t, lg in rows:
+        if lg.lower() not in seen:
+            seen.add(lg.lower())
+            entries.append((t, lg.lower()))
+    return entries, copies, made
+
+
+def hide_secret_objects(track, per_archive):
+    """Objets du decor devenus passages secrets : caches dans les fichiers installes (sous la carte), le mur mobile du
+    _Design les affiche a leur place. Retrouves par nom + position (ids du fichier enregistre)."""
+    # bandes de reapparition des passages (enregistres avant le 2026-11-28 soir) : neutralisees dans le _Design installe
+    design = start_finish.design_file(track)
+    for arc, files in per_archive.items():
+        key = next((k for k in files if k.lower() == design.lower()), None)
+        if key and secret_passage.has_doors(files[key]):
+            files[key] = secret_passage.neutralize_respawns(files[key])
+    links = read_secret_links(track)
+    if not links:
+        return []
+    doors = {d['name'] for d in read_secret_doors(track) if d['kind'] == 'object'}
+    msgs, by_file = [], defaultdict(list)
+    for base, ln in links.items():
+        if base in doors:
+            by_file[ln['file']].append((base, int(ln['id'])))
+    for logical, items in by_file.items():
+        try:
+            saved = DecorFile(base_file(track, logical)[0])
+        except KeyError:
+            continue
+        wanted = []
+        for base, oid in items:
+            if oid in saved.names and saved.igz.objects.get(oid) in ENTITY_TYPES:
+                wanted.append((saved.names[oid], saved.igz.vec3(oid + 0x20)))
+            else:
+                msgs.append(f'passage secret {base} : objet du décor introuvable ({logical})')
+        for arc, files in per_archive.items():
+            key = next((k for k in files if k.lower() == logical.lower()), None)
+            data = files[key] if key else (base_file(track, logical)[0] if arc.endswith(track_pak(track)) else None)
+            if data is None:
+                continue
+            df = DecorFile(data)
+            hit = 0
+            for name, pos in wanted:
+                for o, n in df.names.items():
+                    if n == name and df.igz.objects.get(o) in ENTITY_TYPES and \
+                            max(abs(a - b) for a, b in zip(df.igz.vec3(o + 0x20), pos)) < 1.0:
+                        p = list(pos)
+                        struct.pack_into('<3f', *df.igz._loc(o + 0x20), p[0], p[1], FAR_BELOW)
+                        hit += 1
+                        break
+            if hit:
+                files[key or logical] = df.igz.to_bytes()
+    return msgs
 
 
 def cam_install_files(track):
@@ -1335,7 +1506,7 @@ def old_route_moves(track):
     zd = IgzFile(dz)
     # sauf les ajouts de l'Edition (boosters, zones de gravite / camera) : poses par l'utilisateur, ils restent a leur place
     # (2026-11-17 : chaque generation les ecartait sous la carte, les boosters reposes etaient remplaces par ceux du hasard)
-    own = (powerup.BOOST_OWN, GRAV_PREFIX, CAM_PREFIX)
+    own = (powerup.BOOST_OWN, GRAV_PREFIX, CAM_PREFIX, secret_passage.PREFIX)
     trig = [n for n, o in zd.root_objects() if zd.objects.get(o) in ('CEntity', 'CGameEntity', 'igEntity')
             and not (n or '').startswith(own)]
     design_moves = {n: {'pos': p['pos'][:2] + [FAR_BELOW], 'yaw': p['yaw']}
@@ -1605,7 +1776,7 @@ def boost_colors(track):
 
 
 def boost_color_of_model(model):
-    base = os.path.basename((model or '').replace('\\', '/'))[:-4].lower()
+    base = re.sub(r'_fit\d+$', '', os.path.basename((model or '').replace('\\', '/'))[:-4].lower())   # plaque moulee
     if base == 'boostpadsuper':
         return 'bleu'
     if base.startswith('boostpad_') and base[9:] in BOOST_COLORS:
@@ -2122,6 +2293,8 @@ def save_track(req):
         report += write_cam_zones(track, req['cam_zones'])
     if req.get('grav_zones') is not None:                 # zones de gravite (2026-11-16)
         report += write_grav_zones(track, req['grav_zones'])
+    if req.get('secret_doors') is not None:               # passages secrets (2026-11-28)
+        report += write_secret_doors(track, req['secret_doors'])
     if req.get('player_start'):
         logical = start_finish.main_map_file(track)
         data = base_file(track, logical)[0]
@@ -2606,21 +2779,46 @@ def _sky_name(z):
     return z.dump_object(o).get('_farSkyModelName4') if o is not None else None
 
 
+# couches du ciel (2026-11-29) : un ciel peut en avoir plusieurs (Inferno Island : _farSkyModelName3 = T211_Skybox, le ciel,
+# _farSkyModelName4 = T211_Skybox_stars, les etoiles). Seule la couche 4 etait reprise et le 1er modele du manifeste declare :
+# « T211_Skybox_stars non declare au manifeste », ciel absent en jeu. Toutes les couches et tous leurs modeles maintenant.
+SKY_FIELDS = ('_nearSkyModelName', '_farSkyModelName1', '_farSkyModelName2', '_farSkyModelName3', '_farSkyModelName4')
+
+
+def _sky_layers(z):
+    """{champ: nom du ciel} des couches non vides de l'eclairage."""
+    o = next((o for o, t in z.objects.items() if t == 'CWorldVisualData'), None)
+    if o is None:
+        return {}
+    d = z.dump_object(o)
+    return {f: d[f] for f in SKY_FIELDS if d.get(f)}
+
+
+def sky_model_logical(name):
+    """'Octane\\T211_Skybox' -> 'sky/octane/t211_skybox.igz'."""
+    return 'sky/' + name.replace('\\', '/').strip('/').lower() + '.igz'
+
+
 def sky_catalog():
     """[{key (piste), label, model (chemin logique), name (« Octane\\T111_Skybox »), pak}] des pistes qui ont un ciel."""
     if not _sky_cache:
         for t in list_tracks():
             try:
                 rows = pkg_manifest.entries(pak_tool.read_latest(ARCHIVES, pkg_manifest.manifest_logical(t), track_pak(t))[0])
-                model = next((p for ty, p in rows if ty == 'sky_model'), None)
-                name = _sky_name(IgzFile(pak_tool.read_latest(ARCHIVES, lighting_file(t), track_pak(t))[0])) if model else None
+                declared = [p for ty, p in rows if ty == 'sky_model']
+                layers = _sky_layers(IgzFile(pak_tool.read_latest(ARCHIVES, lighting_file(t), track_pak(t))[0])) if declared else {}
             except (KeyError, StopIteration):
                 continue
-            if model and name:
-                e = pak_tool.cached_archive(os.path.join(ARCHIVES, track_pak(t)))[1].get(model.lower())
-                model = e.logical_name if e else (library._common_case(ARCHIVES, model) or model)
+            name = layers.get('_farSkyModelName4')
+            if declared and name:
+                idx = pak_tool.cached_archive(os.path.join(ARCHIVES, track_pak(t)))[1]
+
+                def case(lg):
+                    e = idx.get(lg.lower())
+                    return e.logical_name if e else (library._common_case(ARCHIVES, lg) or lg)
+                models = [case(sky_model_logical(n)) for n in layers.values()]
                 _sky_cache.append({'key': t, 'label': library.nice(track_pak(t)), 'name': name, 'pak': track_pak(t),
-                                   'model': model})
+                                   'model': case(sky_model_logical(name)), 'layers': layers, 'models': models})
     return _sky_cache
 
 
@@ -2628,21 +2826,290 @@ def sky_info(track):
     """GET /api/sky_info : ciel et meteo a montrer dans l'editeur (2026-11-20) : {model (chemin 'sky/...igz' ou None),
     weather: {preset, density} | {}}. Ciel choisi dans Ambiance, sinon celui du manifeste de la piste."""
     sky = ambiance_sky(track)
+    model, models = _sky_models(track, sky)
+    return {'model': model, 'models': models, 'weather': weather_settings(track)}
+
+
+def sky_preview(track, key):
+    """POST /api/sky_preview {track, sky} (2026-11-29 : le ciel change dans l'editeur des qu'on le choisit dans Ambiance,
+    avant « Appliquer ») -> {models : couches du ciel, original : eclairage de reference (celui de la piste du ciel)}."""
+    sky = ambiance_sky(track, key or None)
+    model, models = _sky_models(track, sky)
+    z = sky_source(sky) if sky else IgzFile(pak_tool.read_latest(ARCHIVES, lighting_file(track), track_pak(track))[0])
+    return {'model': model, 'models': models, 'original': _ambiance_read(z)}
+
+
+def _sky_models(track, sky):
+    """(modele, [modeles des couches]) du ciel choisi, sinon du ciel d'origine de la piste."""
     model = sky['model'] if sky else None
+    models = list(sky.get('models') or [model]) if sky else []
     if not model:
         try:
             rows = pkg_manifest.entries(base_file(track, pkg_manifest.manifest_logical(track))[0])
         except Exception:  # noqa: BLE001 - manifeste illisible : pas de ciel
             rows = []
-        model = next((p for ty, p in rows if ty == 'sky_model'), None)
-    return {'model': model, 'weather': weather_settings(track)}
+        declared = [p for ty, p in rows if ty == 'sky_model']
+        model = declared[0] if declared else None
+        # couches du ciel d'origine (2026-11-29) : dans l'ordre des champs de l'eclairage, sinon celui du manifeste
+        try:
+            names = [sky_model_logical(n) for n in _sky_layers(IgzFile(base_file(track, lighting_file(track))[0])).values()]
+        except Exception:  # noqa: BLE001 - eclairage illisible : ordre du manifeste
+            names = []
+        by = {p.lower(): p for p in declared}
+        models = [by[n] for n in names if n in by] or declared
+    return model, models
 
 
-def ambiance_sky(track):
-    """Ciel choisi (entree de sky_catalog) ou None (ciel d'origine de la piste)."""
-    p = ambiance_path(track)
-    key = (json.load(open(p)).get('sky') or None) if os.path.exists(p) else None
+def ambiance_sky(track, key=False):
+    """Ciel choisi (entree de sky_catalog) ou None (ciel d'origine de la piste). « image » : ciel fabrique depuis une
+    image (son atmosphere de base = la piste du jeu au ciel le plus ressemblant ; nom et modele = ceux du ciel fabrique).
+    key : cle a regarder a la place de celle enregistree (apercu d'un ciel pas encore applique)."""
+    if key is False:
+        p = ambiance_path(track)
+        key = (json.load(open(p)).get('sky') or None) if os.path.exists(p) else None
+    if key == SKYIMG_KEY:
+        meta = skyimg_meta(track)
+        base = next((s for s in sky_catalog() if s['key'] == (meta or {}).get('base')), None)
+        if not meta or not base:
+            return None
+        nm = sky_image.names(track)
+        return {**base, 'name': nm['sky_name'], 'model': nm['model'], 'image': True,
+                'layers': {'_farSkyModelName4': nm['sky_name']}, 'models': [nm['model']],
+                'label': f"ton image (atmosphère de {base['label']})"}
     return next((s for s in sky_catalog() if s['key'] == key), None) if key else None
+
+
+# -- ciel depuis une image (essai 2026-11-29, ctr_tools_sky) -------------------------------------------------------------
+# Image (panorama 360 ou photo) -> boite a ciel neuve a nom propre (sky_image.build_sky : 5 textures, materiau, modele copies
+# du ciel de Crash Cove) dans <OUT_DIR>/skyimg/<piste>/ ; atmosphere de base = piste du jeu au ciel le plus proche
+# (couleurs horizon / zenith / moyenne) ; brouillard, nuages, soleil et teinte d'apres l'image. Ambiance « sky »: "image".
+SKYIMG_KEY = 'image'
+_skyimg_cache = {}
+
+
+def skyimg_dir(track):
+    return os.path.join(OUT_DIR, 'skyimg', track)
+
+
+def skyimg_meta(track):
+    p = os.path.join(skyimg_dir(track), 'meta.json')
+    try:
+        return json.load(open(p, encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+
+
+def skyimg_files(track):
+    """{chemin logique en minuscules: octets} du ciel fabrique de la piste (vide s'il n'y en a pas)."""
+    meta = skyimg_meta(track)
+    if not meta:
+        return {}
+    stamp = meta.get('stamp')
+    hit = _skyimg_cache.get(track)
+    if hit and hit[0] == stamp:
+        return hit[1]
+    out = {}
+    for lg, fn in (meta.get('files') or {}).items():
+        try:
+            out[lg.lower()] = open(os.path.join(skyimg_dir(track), fn), 'rb').read()
+        except OSError:
+            pass
+    _skyimg_cache[track] = (stamp, out)
+    return out
+
+
+def sky_refs():
+    """{piste: analyse des couleurs de son ciel} des pistes du jeu (une par modele de ciel), gardee sur disque."""
+    p = os.path.join(OUT_DIR, 'cache', 'sky_refs_v2.json')     # v2 : saturation, voile
+    try:
+        return json.load(open(p, encoding='utf-8'))
+    except (OSError, ValueError):
+        pass
+    out, seen = {}, set()
+    for s in sky_catalog():
+        if s['model'].lower() in seen or re.match(r'T9\d\d_', s['key']):
+            continue
+        seen.add(s['model'].lower())
+        try:
+            read = lambda lg, pak=None, sp=s['pak']: pak_tool.read_latest(ARCHIVES, lg, sp)[0] if pak is None else \
+                pak_tool.read_latest(ARCHIVES, lg, pak)[0]
+            layout = sky_image.face_layout(read(s['model']), read)
+            faces = {}
+            for f in layout:
+                rgba, _ = preview.decode_texture(read(f'textures/{f["ns"]}.igz'), 128)
+                faces[f['ns']] = rgba[..., :3].astype(np.float32) / 255.0
+            # echantillonneur sur la boite a ciel elle-meme : direction -> face (plus grande composante) -> texel
+            out[s['key']] = sky_image.analyse(_box_sampler(layout, faces), n=6000)
+        except Exception:  # noqa: BLE001 - ciel illisible : ignore
+            traceback.print_exc()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    json.dump(out, open(p, 'w', encoding='utf-8'))
+    return out
+
+
+def _box_sampler(layout, faces):
+    """Couleur d'une direction sur une boite a ciel du jeu (pour la comparer a l'image) : rayon -> triangle touche ->
+    UV -> texel de la face."""
+    tris = []
+    for f in layout:
+        for P, T in f['tris']:
+            tris.append((P, T, faces[f['ns']]))
+
+    def sample(d):
+        out = np.zeros((len(d), 3), np.float32)
+        best = np.full(len(d), np.inf)
+        for P, T, img in tris:
+            e1, e2 = P[1] - P[0], P[2] - P[0]
+            h = np.cross(d, e2)
+            a = h @ e1
+            ok = np.abs(a) > 1e-9
+            fa = np.where(ok, 1.0 / np.where(ok, a, 1), 0)
+            sv = -P[0]
+            u = fa * (h @ sv)
+            q = np.cross(sv, e1)
+            v = fa * (d @ q)
+            t = fa * (q @ e2)
+            hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0) & (t < best)
+            if not hit.any():
+                continue
+            uv = T[0] + u[hit, None] * (T[1] - T[0]) + v[hit, None] * (T[2] - T[0])
+            hh, ww = img.shape[:2]
+            x = np.clip((uv[:, 0] * ww).astype(int), 0, ww - 1)
+            y = np.clip((uv[:, 1] * hh).astype(int), 0, hh - 1)
+            out[hit] = img[y, x]
+            best[hit] = t[hit]
+        return out
+    return sample
+
+
+def _sky_layout(key):
+    s = next(x for x in sky_catalog() if x['key'] == key)
+    read = lambda lg, pak=None: pak_tool.read_latest(ARCHIVES, lg, pak or s['pak'])[0]
+    layout = sky_image.face_layout(read(s['model']), read)
+    faces = {}
+    for f in layout:
+        rgba, _ = preview.decode_texture(read(f'textures/{f["ns"]}.igz'), 256)
+        faces[f['ns']] = rgba[..., :3].astype(np.float32) / 255.0
+    return layout, faces
+
+
+def game_sky_panorama(key, w=768):
+    """PNG data: URL du ciel d'une piste du jeu deplie a 360 (comme l'apercu de l'image), garde sur disque."""
+    p = os.path.join(OUT_DIR, 'cache', f'skypano_{key}_{w}.png')
+    if not os.path.exists(p):
+        layout, faces = _sky_layout(key)
+        smp = _box_sampler(layout, faces)
+        h = w // 2
+        lon = (np.arange(w) + 0.5) / w * 2 * math.pi - math.pi
+        lat = math.pi / 2 - (np.arange(h) + 0.5) / h * math.pi
+        LO, LA = np.meshgrid(lon, lat)
+        d = np.stack([np.cos(LA) * np.cos(LO), np.cos(LA) * np.sin(LO), np.sin(LA)], -1).reshape(-1, 3)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, 'wb').write(sky_image._png(smp(d).reshape(h, w, 3)))
+    return 'data:image/png;base64,' + base64.b64encode(open(p, 'rb').read()).decode()
+
+
+def _proposal(track, analysis, base):
+    """Reglages complets pour ressembler a l'image avec le ciel / l'atmosphere de la piste `base`."""
+    refs = sky_refs()
+    sky = next(x for x in sky_catalog() if x['key'] == base)
+    base_vals = _ambiance_read(sky_source(sky))
+    values = sky_image.tune(analysis, refs.get(base), base_vals)
+    wx = sky_image.weather_of(analysis)
+    return {'base': base, 'label': sky['label'], 'values': values, 'weather': wx,
+            'kind': sky_image.kind_of(analysis),
+            'weather_label': weather.PRESETS[wx]['label'] if wx else 'aucune'}
+
+
+def sky_image_proposals(req):
+    """POST /api/sky_image_proposals {track, image, mode?, rotation?, horizon?} -> deux propositions reglees toutes seules :
+    game (ciel du jeu le plus ressemblant + ambiance + meteo) et image (l'image comme ciel + memes reglages), avec apercus."""
+    raw = _skyimg_bytes(req)
+    img = sky_image.load_image(raw, 2048)
+    mode = req.get('mode') or 'auto'
+    mode = sky_image.detect_mode(img) if mode == 'auto' else mode
+    smp = sky_image.sampler(img, mode, float(req.get('rotation') or 0), req.get('horizon'))
+    a = sky_image.analyse(smp)
+    refs = sky_refs()
+    base = sky_image.closest(a, refs) or sky_image.TEMPLATE_TRACK
+    info = {}
+    made_png = sky_image.panorama_preview(raw, mode, float(req.get('rotation') or 0), 768, req.get('horizon'), info)
+    game = _proposal(req['track'], a, base)
+    game['png'] = game_sky_panorama(base)
+    made = dict(game)
+    made['png'] = 'data:image/png;base64,' + base64.b64encode(made_png).decode()
+    return {'analysis': a, 'mode': info.get('mode'), 'horizon': info.get('horizon'), 'game': game, 'image': made}
+
+
+def _skyimg_bytes(req):
+    data = req.get('image') or ''
+    if ',' in data[:100]:
+        data = data.split(',', 1)[1]
+    raw = base64.b64decode(data)
+    if not raw:
+        raise ValueError('image vide')
+    return raw
+
+
+def sky_image_preview(req):
+    """POST /api/sky_image_preview {image, mode, rotation} -> {png (panorama 360 tel que projete), mode}."""
+    raw = _skyimg_bytes(req)
+    info = {}
+    png = sky_image.panorama_preview(raw, req.get('mode') or 'auto', float(req.get('rotation') or 0), 768,
+                                     req.get('horizon'), info)
+    return {'png': 'data:image/png;base64,' + base64.b64encode(png).decode(), **info}
+
+
+def sky_image_apply(req):
+    """POST /api/sky_image {track, image, choice ('image' : l'image devient le ciel | 'game' : ciel du jeu le plus
+    ressemblant), mode, rotation, horizon} : reglages complets d'apres l'image (ambiance + meteo), eclairage reconstruit."""
+    track = req['track']
+    raw = _skyimg_bytes(req)
+    if req.get('choice') == 'game':
+        img = sky_image.load_image(raw, 2048)
+        mode = req.get('mode') or 'auto'
+        mode = sky_image.detect_mode(img) if mode == 'auto' else mode
+        a = sky_image.analyse(sky_image.sampler(img, mode, float(req.get('rotation') or 0), req.get('horizon')))
+        prop = _proposal(track, a, sky_image.closest(a, sky_refs()) or sky_image.TEMPLATE_TRACK)
+        rep_ = set_ambiance({'track': track, 'preset': 'custom', 'values': prop['values'], 'sky': prop['base']})
+        wrep = set_weather({'track': track, 'preset': prop['weather'], 'density': 100})
+        kinds = {'day': 'jour', 'evening': 'couchant', 'night': 'nuit'}
+        return {'report': [f"ciel de {prop['label']}, ambiance {kinds[prop['kind']]} réglée d'après l'image, météo : "
+                           f"{prop['weather_label'].lower()}"] + rep_['report'] + wrep['report'], **prop}
+    read = lambda lg: pak_tool.read_latest(ARCHIVES, lg, sky_image.TEMPLATE_PAK)[0]
+    progress.step('faces du ciel', 0.1)
+    r = sky_image.build_sky(track, raw, read, req.get('mode') or 'auto', float(req.get('rotation') or 0), req.get('horizon'))
+    progress.step('ciel le plus proche', 0.7)
+    refs = sky_refs()
+    base = sky_image.closest(r['analysis'], refs) or sky_image.TEMPLATE_TRACK
+    kind = sky_image.kind_of(r['analysis'])
+    d = skyimg_dir(track)
+    if os.path.isdir(d):
+        shutil.rmtree(d)
+    os.makedirs(d)
+    files = {}
+    for k, (lg, data) in enumerate(sorted(r['files'].items())):
+        fn = f'{k:02d}_' + re.sub(r'[^A-Za-z0-9_.-]+', '_', lg.rsplit('/', 1)[-1])[-80:]
+        open(os.path.join(d, fn), 'wb').write(data)
+        files[lg] = fn
+    open(os.path.join(d, 'source' + (os.path.splitext(req.get('name') or '')[1] or '.png')), 'wb').write(raw)
+    open(os.path.join(d, 'apercu.png'), 'wb').write(sky_image.panorama_preview(raw, r['mode'], float(req.get('rotation') or 0), 1024, r.get('horizon')))
+    meta = {'base': base, 'kind': kind, 'mode': r['mode'], 'rotation': float(req.get('rotation') or 0), 'horizon': r.get('horizon'),
+            'analysis': r['analysis'], 'files': files, 'stamp': time.time(), 'name': req.get('name') or ''}
+    json.dump(meta, open(os.path.join(d, 'meta.json'), 'w', encoding='utf-8'), indent=1)
+    _skyimg_cache.pop(track, None)
+    for cache in (_preview_cache, _texture_png_cache):
+        cache.clear()
+    prop = _proposal(track, r['analysis'], base)
+    values = prop['values']
+    progress.step('éclairage', 0.85)
+    rep_ = set_ambiance({'track': track, 'preset': 'custom', 'values': values, 'sky': SKYIMG_KEY})
+    rep_['report'] += set_weather({'track': track, 'preset': prop['weather'], 'density': 100})['report']
+    label = next((s['label'] for s in sky_catalog() if s['key'] == base), base)
+    kinds = {'day': 'jour', 'evening': 'couchant', 'night': 'nuit'}
+    return {'report': [f"ciel fabriqué depuis l'image ({'panorama 360°' if r['mode'] == 'panorama' else 'photo enroulée'}), "
+                       f"ambiance {kinds[kind]}, atmosphère de base : {label}, météo : {prop['weather_label'].lower()}"] + rep_['report'],
+            'base': base, 'kind': kind, 'mode': r['mode'], 'values': values}
 
 
 # + courbes (igVfxRangedCurveMetaField, 84 o sans pointeur) : degrade du ciel et couleur de la lumiere d'ambiance
@@ -2665,7 +3132,9 @@ def apply_sky(z, sky):
     wvd = lambda f: next(o for o, t in f.objects.items() if t == 'CWorldVisualData')
     o, so = wvd(z), wvd(src)
     sd = src.dump_object(so)
-    z.set_string_ref(z.find_field(o, '_farSkyModelName4')[0], sky['name'])
+    layers = sky.get('layers') or {'_farSkyModelName4': sky['name']}
+    for f in SKY_FIELDS:                                   # toutes les couches du ciel choisi (vides : retirees)
+        z.set_string_ref(z.find_field(o, f)[0], layers.get(f))
     z.set_field(o, '_skyGradientEnabled', bool(sd.get('_skyGradientEnabled')))
     for f in ('_environmentMap', '_specularEnvironmentMap'):
         z.set_string_ref(z.find_field(o, f)[0], sd.get(f))
@@ -2706,17 +3175,35 @@ def sky_install_files(track):
     nom (skybox!T901_Custom_Map!...), alors que le materiau, partage et lu dans update2, demande celles de la piste source
     (skybox!T111_Crash_Cove!...) : presentes dans l'archive mais jamais chargees, plus de ciel en jeu."""
     sky, own, probes = ambiance_sky(track), False, []
+    if sky and sky.get('image'):                         # ciel fabrique : ses fichiers + reflets de l'atmosphere de base
+        sd = sky_source(sky).dump_object(next(o for o, t in sky_source(sky).objects.items() if t == 'CWorldVisualData'))
+        entries, copies = [], {}
+        for typ, lg in dict.fromkeys(('texture', _probe_logical(sd[f])) for f in ('_environmentMap', '_specularEnvironmentMap') if sd.get(f)):
+            if not library.available(ARCHIVES, lg, track_pak(track)):
+                src = library.find_pak(ARCHIVES, lg, (sky['pak'],))
+                if src is None:
+                    raise KeyError(f'fichier du ciel introuvable : {lg}')
+                copies[_archive_case(src, lg)] = src
+            entries.append((typ, lg))
+        made = skyimg_files(track)
+        logical = {lg.lower(): lg for lg in (skyimg_meta(track) or {}).get('files', {})}
+        entries += [(t, lg) for t, lg in sky_image.files_of(sky['model'], lambda x: read_game_file(track, x))]
+        return entries, {**copies, **{logical[k]: SKYIMG_KEY for k in made}}
     if sky:
         sd = sky_source(sky).dump_object(next(o for o, t in sky_source(sky).objects.items() if t == 'CWorldVisualData'))
         probes = [('texture', _probe_logical(sd[f])) for f in ('_environmentMap', '_specularEnvironmentMap') if sd.get(f)]
     else:
         rows = pkg_manifest.entries(pak_tool.read_latest(ARCHIVES, pkg_manifest.manifest_logical(track), track_pak(track))[0])
-        model = next((p for ty, p in rows if ty == 'sky_model'), None)
-        if not model:
+        models = [p for ty, p in rows if ty == 'sky_model']
+        if not models:
             return [], {}
-        sky, own = {'model': model, 'pak': track_pak(track)}, True
+        sky, own = {'model': models[0], 'models': models, 'pak': track_pak(track)}, True
     entries, copies = [], {}
-    deps = library.dependencies(lambda lg: read_game_file(track, lg, (sky['pak'],)), sky['model'])
+    models = sky.get('models') or [sky['model']]
+    deps = []
+    for m in models:                                       # chaque couche du ciel : modele, materiaux, textures
+        deps += [d for d in library.dependencies(lambda lg: read_game_file(track, lg, (sky['pak'],)), m) if d not in deps]
+    is_model = {m.lower() for m in models}
     for typ, lg in list(dict.fromkeys(probes)) + deps:
         if not library.available(ARCHIVES, lg, track_pak(track)):
             src = library.find_pak(ARCHIVES, lg, (sky['pak'],))
@@ -2725,7 +3212,7 @@ def sky_install_files(track):
                     continue
                 raise KeyError(f'fichier du ciel introuvable : {lg}')
             copies[_archive_case(src, lg)] = src
-        entries.append(('sky_model' if lg.lower() == sky['model'].lower() else typ, lg))
+        entries.append(('sky_model' if lg.lower() in is_model else typ, lg))
     return entries, copies
 
 
@@ -2744,12 +3231,16 @@ def sky_report(track):
         if chosen and name != chosen['name']:
             out.append(('attention', f"le ciel de {chosen['label']} est choisi mais pas écrit dans l'éclairage de la piste "
                                      f"({os.path.basename(lf)})", 'sky'))
+        elif chosen and chosen.get('layers') and _sky_layers(IgzFile(base_file(track, lf)[0])) != chosen['layers']:
+            # (2026-11-29) eclairage enregistre avant la prise en charge des couches : une seule couche ecrite
+            out.append(('attention', f"le ciel de {chosen['label']} a {len(chosen['layers'])} couches, pas toutes écrites dans "
+                                     f"l'éclairage (enregistré avec une ancienne version) → « Corriger » ou réapplique le ciel dans Ambiance", 'sky'))
         if not name:
             if newmap_settings(track).get('strip_art'):
                 out.append(('attention', 'cette piste n\'a pas de ciel (son fond était un décor, retiré quand la map a été vidée) : '
                                          'grosses traînées en jeu → Habillage › Ambiance et météo (ciel)', 'sky'))
             return out
-        model = 'sky/' + name.replace('\\', '/').strip('/').lower() + '.igz'
+        layer_models = [sky_model_logical(n) for n in _sky_layers(IgzFile(base_file(track, lf)[0])).values()]
         entries, copies = sky_install_files(track)
         man = pkg_manifest.manifest_logical(track)
         declared = {p.lower() for _, p in pkg_manifest.entries(pak_tool.read_latest(ARCHIVES, man, track_pak(track))[0])}
@@ -2758,6 +3249,8 @@ def sky_report(track):
         src_pak = (chosen or {}).get('pak') or track_pak(track)
 
         def read(lg):
+            if lg.lower() in skyimg_files(track):
+                return skyimg_files(track)[lg.lower()]
             try:
                 return pak_tool.read_latest(ARCHIVES, lg, track_pak(track), original=False)[0]
             except KeyError:
@@ -2765,7 +3258,7 @@ def sky_report(track):
                 if pak is None:
                     raise
                 return pak_tool.read_latest(ARCHIVES, lg, pak)[0]
-        items, todo, done, unreadable = [], [('sky_model', model)], set(), []
+        items, todo, done, unreadable = [], [('sky_model', m) for m in layer_models], set(), []
         while todo:
             typ, lg = todo.pop()
             if lg.lower() in done:
@@ -2819,6 +3312,7 @@ def ambiance_info(track):
             'preset': cur.get('preset', 'day'),
             'presets': AMBIANCE_PRESETS, 'skies': [{k: s[k] for k in ('key', 'label')} for s in sky_catalog()],
             'sky': cur.get('sky') or '', 'original_sky': _sky_name(z), 'stripped': stripped,
+            'sky_image': {k: v for k, v in (skyimg_meta(track) or {}).items() if k in ('base', 'kind', 'mode', 'name', 'stamp')} or None,
             'weather': weather_settings(track),
             'weathers': [{'key': k, 'label': v['label']} for k, v in weather.PRESETS.items()]}
 
@@ -2831,8 +3325,10 @@ def set_ambiance(req):
     sky = req.get('sky') or ''
     if sky == track and _sky_name(IgzFile(pak_tool.read_latest(ARCHIVES, lighting_file(track), track_pak(track))[0])):
         sky = ''                                           # son propre ciel = celui d'origine
-    if sky and sky not in {s['key'] for s in sky_catalog()}:
+    if sky and sky != SKYIMG_KEY and sky not in {s['key'] for s in sky_catalog()}:
         raise ValueError(f'ciel inconnu : {sky}')
+    if sky == SKYIMG_KEY and not skyimg_meta(track):
+        raise ValueError('pas de ciel fabriqué depuis une image pour cette piste')
     os.makedirs(OUT_DIR, exist_ok=True)
     if values or sky:
         json.dump({'preset': req.get('preset', 'custom'), 'values': values, 'sky': sky}, open(ambiance_path(track), 'w'), indent=1)
@@ -3254,7 +3750,7 @@ def boosts_from_decor(track):
     if not os.path.exists(p):
         return None
     vis = sorted((o for o in DecorFile(open(p, 'rb').read()).objects()
-                  if re.search(r'\\boostpad(super|_[a-z]+)?\.igb$', (o['model'] or '').lower())), key=lambda o: o['name'])
+                  if is_boost_pad_model(o['model'])), key=lambda o: o['name'])
     logical = crate_file(track)
     if logical is None:
         return None
@@ -4695,7 +5191,11 @@ def model_bytes(track, logical):
 
 
 def read_game_file(track, logical, prefer=()):
-    """Fichier du jeu : archives communes / de la piste, sinon celle d'une autre piste (objets de la bibliotheque)."""
+    """Fichier du jeu : archives communes / de la piste, sinon celle d'une autre piste (objets de la bibliotheque).
+    Ciel fabrique depuis une image (2026-11-29) : ses fichiers d'abord."""
+    made = skyimg_files(track).get(logical.lower())
+    if made is not None:
+        return made
     try:
         return pak_tool.read_latest(ARCHIVES, logical, track_pak(track))[0]
     except KeyError:
@@ -5822,9 +6322,121 @@ def ensure_boost_model(track, super_=False):
     return logical
 
 
+# plaque MOULEE sur la route (2026-11-29, demande : « booster pose sur un sol tordu passe a moitie sous la route ») :
+# chaque plaque a son propre modele « <BoostPad...>_FitNNN », grille de points poses chacun sur le dessus de la route
+# (ground.top), dans le repere de la plaque (position, inclinaison, cap et echelle = celles de sa zone, comme avant :
+# boosts_from_decor relit toujours la zone depuis la plaque). Sans sol mesure (generation) : plaque plate.
+BOOST_FIT_CELL = 35.0          # po : taille visee d'une case de la grille (~0,9 m)
+BOOST_FIT_MAX = 32             # cases au plus par cote
+BOOST_FIT_RE = re.compile(r'_fit\d+$', re.I)
+
+
+def is_boost_pad_model(model):
+    """Modele de plaque de booster (plate ou moulee) ?"""
+    return bool(re.search(r'\\boostpad(super|_[a-z]+)?(_fit\d+)?\.igb$', (model or '').lower()))
+
+
+def _boost_fit_heights(ground, pos, euler, scale):
+    """(n, m, hauteurs locales [i][j]) : decalage le long de l'axe Z de la plaque pour que chaque point de la grille
+    (-50..50 x -50..50, avant echelle) touche le dessus de la route + BOOST_VISUAL_LIFT. None si pas de sol."""
+    import secret_passage
+    R = secret_passage.euler_matrix(euler)
+    sx, sy = abs(scale[0]) or 1.0, abs(scale[1]) or 1.0
+    n = max(1, min(BOOST_FIT_MAX, int(math.ceil(100 * sx / BOOST_FIT_CELL))))
+    m = max(1, min(BOOST_FIT_MAX, int(math.ceil(100 * sy / BOOST_FIT_CELL))))
+    rzz = R[2][2] if abs(R[2][2]) > 0.2 else 0.2
+    H, any_ground = [], False
+    for i in range(n + 1):
+        row = []
+        for j in range(m + 1):
+            lx, ly = -50 + 100 * i / n, -50 + 100 * j / m
+            w = [pos[k] + R[k][0] * lx * sx + R[k][1] * ly * sy for k in range(3)]
+            t = ground.top(w[0], w[1], w[2]) if ground else None
+            if t is None or abs(t + BOOST_VISUAL_LIFT - w[2]) > 400:       # bord hors de la route / trou : a plat
+                row.append(None)
+            else:
+                any_ground = True
+                row.append((t + BOOST_VISUAL_LIFT - w[2]) / rzz)
+        H.append(row)
+    if not any_ground:
+        return None
+    # points sans sol : hauteur du voisin le plus proche qui en a une
+    known = [(i, j, h) for i, r in enumerate(H) for j, h in enumerate(r) if h is not None]
+    for i, r in enumerate(H):
+        for j, h in enumerate(r):
+            if h is None:
+                r[j] = min(known, key=lambda k: (k[0] - i) ** 2 + (k[1] - j) ** 2)[2]
+    return n, m, [[round(h, 1) for h in r] for r in H]
+
+
+def _boost_fit_model(track, color, k, fit, scale):
+    """Modele moule « <base>_FitNNN » (cree ou remplace si sa grille a change) -> chemin logique."""
+    base = f'{boost_base(color)}_Fit{k:03d}'
+    logical = f'models/{CUSTOM_DIR}/{base}.igz'
+    reg = custom_models(track)
+    sig = [BOOST_MODEL_VERSION, fit[0], fit[1], fit[2], [round(abs(scale[0]), 4), round(abs(scale[1]), 4)]]
+    if logical in reg and reg[logical].get('fit') == sig and os.path.exists(custom_model_path(logical)):
+        return logical
+    flat = ensure_boost_model(track, color)
+    tex_id = custom_models(track)[flat]['material']
+    mat = next(x for x in custom_material_entries(track) if x['id'] == tex_id)
+    n, m, H = fit
+    sx, sy = abs(scale[0]) or 1.0, abs(scale[1]) or 1.0
+    pos = [(-50 + 100 * i / n, -50 + 100 * j / m, H[i][j]) for i in range(n + 1) for j in range(m + 1)]
+    idx = lambda i, j: i * (m + 1) + j
+    tris = []
+    for i in range(n):
+        for j in range(m):
+            a, b, c, d = idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1)
+            tris += [(a, b, c), (a, c, d)]
+    # normales : calculees a la taille reelle (echelle de la plaque), ramenees dans le repere du modele
+    acc = [[0.0, 0.0, 0.0] for _ in pos]
+    for t in tris:
+        P = [(pos[q][0] * sx, pos[q][1] * sy, pos[q][2]) for q in t]
+        u = [P[1][r] - P[0][r] for r in range(3)]
+        v = [P[2][r] - P[0][r] for r in range(3)]
+        nn = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        for q in t:
+            for r in range(3):
+                acc[q][r] += nn[r]
+    nrm = []
+    for a in acc:
+        l = [a[0] * sx, a[1] * sy, a[2]]
+        L = math.sqrt(sum(c * c for c in l)) or 1.0
+        nrm.append(tuple(c / L for c in l) if l[2] / L > 0 else (0.0, 0.0, 1.0))
+    uvs = [((p_[1] + 50) / 100, (50 - p_[0]) / 100) for p_ in pos]     # comme la plaque plate (sens des chevrons)
+    pos, nrm, uvs, tan = complete_mesh(pos, nrm, uvs, tris)
+    data = build_model(read_game_file(track, TEMPLATE), pos, nrm, uvs, tan, tris, f'{CUSTOM_DIR}/{base}',
+                       (mat['name'], mat['ns'], mat['dep']))
+    os.makedirs(os.path.join(OUT_DIR, 'models'), exist_ok=True)
+    open(custom_model_path(logical), 'wb').write(data)
+    for cache in (_model_cache, _preview_cache, _visual_cache):
+        cache.pop(logical, None)
+    reg = custom_models(track)
+    reg[logical] = {'name': base, 'vertices': len(pos), 'triangles': len(tris), 'material': tex_id,
+                    'obj_object': base, 'obj_material': base, 'version': BOOST_MODEL_VERSION, 'fit': sig}
+    save_custom_models(track, reg)
+    return logical
+
+
+def _drop_unused_fit_models(track, keep):
+    """Modeles moules de plaques qui ne servent plus (moins de boosters, autre couleur) : retires du registre."""
+    reg = custom_models(track)
+    gone = [k for k, v in reg.items() if v.get('fit') and k not in keep and BOOST_FIT_RE.search(k[:-4])]
+    for k in gone:
+        reg.pop(k, None)
+        try:
+            os.remove(custom_model_path(k))
+        except OSError:
+            pass
+    if gone:
+        save_custom_models(track, reg)
+
+
 def sync_boost_visuals(track, boosts, measure=True):
     """Un objet de decor « BoostPad_Visual_NNN » (sans collision) par booster : position, inclinaison et cap, taille =
-    celles de sa zone (profondeur x largeur) ; plaque bleue pour un super turbo. Les anciens sont remplaces."""
+    celles de sa zone (profondeur x largeur) ; plaque bleue pour un super turbo. Les anciens sont remplaces. Plaque
+    moulee sur la route (son propre modele, _boost_fit_model) quand le sol est mesure."""
     art = main_art(track)
     df = DecorFile(base_file(track, art)[0])
     olds = [o for o in df.objects() if (o['name'] or '').startswith(BOOST_VISUAL_PREFIX)]
@@ -5842,10 +6454,18 @@ def sync_boost_visuals(track, boosts, measure=True):
     euler = lambda b: [float(v) for v in (b.get('tilt') or [0.0, 0.0])] + [float(b.get('yaw') or 0.0)]
     want = [([b['pos'][0], b['pos'][1], z + BOOST_VISUAL_LIFT], euler(b), [b['dims'][0] / 100.0, b['dims'][1] / 100.0],
              col(b)) for b, z in zip(boosts, zs)]
-    have = [(o['pos'], o['euler'], o['scale'][:2], boost_color_of_model(o['model'])) for o in sorted(olds, key=lambda o: o['name'])]
-    if len(have) == len(want) and all(h[3] == w[3] and max(abs(a - b) for a, b in zip(h[0] + h[1] + h[2], w[0] + w[1] + w[2])) < 0.05
-                                      for h, w in zip(have, want)):
-        return None                                    # deja a jour
+    # modele de chaque plaque : moule sur la route mesuree, sinon plaque plate de la couleur
+    models = []
+    for k, (pos, e, scale, color) in enumerate(want, 1):
+        fit = _boost_fit_heights(ground, pos, e, scale) if ground else None
+        flat = fit is None or max(abs(h) for r in fit[2] for h in r) < 0.5
+        models.append(ensure_boost_model(track, color) if flat else _boost_fit_model(track, color, k, fit, scale))
+    _drop_unused_fit_models(track, set(models))
+    have = [(o['pos'], o['euler'], o['scale'][:2], model_logical_path(o['model']).lower())
+            for o in sorted(olds, key=lambda o: o['name'])]
+    if len(have) == len(want) and all(h[3] == mdl.lower() and max(abs(a - b) for a, b in zip(h[0] + h[1] + h[2], w[0] + w[1] + w[2])) < 0.05
+                                      for h, w, mdl in zip(have, want, models)):
+        return None                                    # deja a jour (un modele moule refait garde son nom)
     df.delete_many(old)
     links = load_links(track)
     if boosts:
@@ -5854,12 +6474,15 @@ def sync_boost_visuals(track, boosts, measure=True):
         # 1 m sous la route de Mario Circuit 3 : la plaque y etait invisible)
         specs = [(tmpl['id'], f'{BOOST_VISUAL_PREFIX}{k:03d}', pos, e, scale + [1.0])
                  for k, (pos, e, scale, _) in enumerate(want, 1)]
-        for nid, (*_, color) in zip(df.duplicate_many(specs), want):
-            df.set_model(nid, 'models:\\' + CUSTOM_DIR.replace('/', '\\') + f'\\{boost_base(color)}.igb')
-            links.setdefault(art, {})[str(nid)] = {'custom': ensure_boost_model(track, color), 'surface': 'none'}
+        for nid, mdl in zip(df.duplicate_many(specs), models):
+            df.set_model(nid, 'models:\\' + mdl.split('/', 1)[1][:-4].replace('/', '\\') + '.igb')
+            links.setdefault(art, {})[str(nid)] = {'custom': mdl, 'surface': 'none'}
         save_links(track, links)
     write_art(track, art, df)
-    return f'dessin au sol : {len(boosts)} plaque(s)'
+    fitted = sum(1 for m in models if BOOST_FIT_RE.search(m[:-4]))
+    return f'dessin au sol : {len(boosts)} plaque(s)' + (f', dont {fitted} moulée(s) sur la route' if fitted else '')
+
+
 
 
 # -- import d'un dossier complet (OBJ + MTL + textures) -----------------------------------------
@@ -8542,7 +9165,7 @@ def _preinstall_check(track):
         vis = [o for o in DecorFile(base_file(track, art)[0]).objects()
                # plaques de couleur aussi (BoostPad_rose, _vert...) : comptees comme dans boosts_from_decor (2026-11-17,
                # « 7 boosters mais 5 plaques » a tort sur T922)
-               if re.search(r'\\boostpad(super|_[a-z]+)?\.igb$', (o['model'] or '').lower())]
+               if is_boost_pad_model(o['model'])]
         on_obj = sum(1 for o in read_boost_objects(track)[:len(boosts)] if o)    # objets boosters : sans plaque
         if len(vis) != len(boosts) - on_obj:
             add('attention', 'Boosters', f'{len(boosts) - on_obj} booster(s) mais {len(vis)} plaque(s) au sol → Enregistrer', fix='boosters')
@@ -8964,13 +9587,14 @@ def weather_settings(track):
 
 
 def set_weather(req):
-    """POST /api/set_weather : {track, preset ('' = aucune), density (low / normal / high)}."""
+    """POST /api/set_weather : {track, preset ('' = aucune), density (intensite en %, 25 a 300 ; ancien : low / normal /
+    high)}."""
     track, preset = req['track'], req.get('preset') or ''
-    density = req.get('density') if req.get('density') in weather.DENSITY else 'normal'
+    density = weather.percent_of(req.get('density', 100))
     if preset in weather.PRESETS:
         os.makedirs(OUT_DIR, exist_ok=True)
         json.dump({'preset': preset, 'density': density}, open(weather_path(track), 'w', encoding='utf-8'))
-        return {'report': [f"météo : {weather.PRESETS[preset]['label'].lower()}"]}
+        return {'report': [f"météo : {weather.PRESETS[preset]['label'].lower()} ({density} %)"]}
     if os.path.exists(weather_path(track)):
         os.remove(weather_path(track))
     return {'report': ['pas de météo']}
@@ -9093,7 +9717,8 @@ def install_plan(track):
     sky_entries, sky_copies = sky_install_files(track)
     entries += [e for e in sky_entries if e not in entries]
     for logical, src_pak in sky_copies.items():
-        per_archive[os.path.join(ARCHIVES, track_pak(track))][logical] = pak_tool.read_latest(ARCHIVES, logical, src_pak)[0]
+        per_archive[os.path.join(ARCHIVES, track_pak(track))][logical] = \
+            skyimg_files(track)[logical.lower()] if src_pak == SKYIMG_KEY else pak_tool.read_latest(ARCHIVES, logical, src_pak)[0]
     # boosters : script des plaques turbo (deja dans update.pak) a declarer dans le manifeste de la piste
     pu = saved_path(crate_file(track)) if crates_supported(track) else None
     kinds = {c['kind'] for c in powerup.read_crates(open(pu, 'rb').read(), crates_in_design(track))} \
@@ -9119,6 +9744,10 @@ def install_plan(track):
     cam_entries, cam_copies = cam_install_files(track)
     gr_entries, gr_copies = grav_install_files(track)
     cam_entries += gr_entries; cam_copies.update(gr_copies)
+    # + passages secrets : mur, collision, materiaux, textures et script de Tiger Temple (2026-11-28)
+    sp_entries, sp_copies, sp_made = secret_install_files(track)
+    cam_entries += [e for e in sp_entries if e not in cam_entries]; cam_copies.update(sp_copies)
+    per_archive[os.path.join(ARCHIVES, track_pak(track))].update(sp_made)
     entries += [e for e in cam_entries if e not in entries]
     for logical, src_pak in cam_copies.items():
         per_archive[os.path.join(ARCHIVES, track_pak(track))][_archive_case(src_pak, logical)] = \
@@ -9179,6 +9808,7 @@ def install_plan(track):
         orig = pak_tool.read_latest(ARCHIVES, collision_materials.LOGICAL, collision_materials.PAK)[0]
         for arc in pak_tool.archives_with(ARCHIVES, collision_materials.LOGICAL, collision_materials.PAK):
             per_archive[arc].setdefault(collision_materials.LOGICAL, orig)
+    hide_secret_objects(track, per_archive)            # objets devenus passages secrets (2026-11-28)
     _fix_refcounts(per_archive)
     return per_archive
 
@@ -9818,8 +10448,25 @@ def test_in_game(req):
                 traceback.print_exc()
                 quick_test._status('error', f'jeu normal NON remis : {e!r}')
 
-    quick_test.launch(exe, os.path.dirname(ARCHIVES), track, on_exit=restore, auto_ready=req.get('auto_ready', True))
-    return {'ok': True, 'exe': exe, 'report': report}
+    # essais successifs (2026-11-29) : lancement memorise d'abord, puis chaque shadPS4 trouve (reglage, lanceur Qt et ses
+    # versions) avec chaque forme de ligne de commande ; celui qui demarre le jeu est enregistre pour la fois suivante.
+    # Exe choisi a la main : il passe devant (ancien lancement memorise oublie)
+    cfg = load_config()
+    saved = None if req.get('choose_exe') else cfg.get('shadps4_launch')
+    plans = quick_test.launch_plans(cfg.get('shadps4') or exe, saved)
+    if req.get('choose_exe'):
+        plans = [p for p in plans if p[0].lower() == os.path.normpath(exe).lower()] + \
+                [p for p in plans if p[0].lower() != os.path.normpath(exe).lower()]
+    if not plans:
+        plans = [(exe, 'g')]
+
+    def remember(exe_, style):
+        if (cfg.get('shadps4_launch') or {}) != {'exe': exe_, 'style': style}:
+            save_config(shadps4_launch={'exe': exe_, 'style': style})
+
+    quick_test.launch(exe, os.path.dirname(ARCHIVES), track, on_exit=restore, auto_ready=req.get('auto_ready', True),
+                      plans=plans, on_success=remember)
+    return {'ok': True, 'exe': plans[0][0], 'tries': len(plans), 'report': report}
 
 
 def creator_path(track):
@@ -11341,7 +11988,11 @@ class Handler(BaseHTTPRequestHandler):
                       '/api/light_info': lambda: light_info(req['track']),
                       '/api/map_weight': lambda: map_weight(req['track'], None if req.get('texture_max') is None else int(req['texture_max'])),
                       '/api/ambiance_info': lambda: ambiance_info(req['track']),
+                      '/api/sky_preview': lambda: sky_preview(req['track'], req.get('sky') or ''),
                       '/api/set_ambiance': lambda: with_history(req['track'], 'ambiance', lambda: set_ambiance(req)),
+                      '/api/sky_image': lambda: with_history(req['track'], 'ambiance', lambda: sky_image_apply(req)),
+                      '/api/sky_image_preview': lambda: sky_image_preview(req),
+                      '/api/sky_image_proposals': lambda: sky_image_proposals(req),
                       '/api/set_weather': lambda: with_history(req['track'], 'météo', lambda: set_weather(req)),
                       '/api/marks_auto': lambda: with_history(req['track'], 'marquage au sol', lambda: marks_auto(req)),
                       '/api/surfaces': lambda: {'surfaces': [{'value': s, 'label': l, 'safe': ok, **surface_params().get(s, {}),

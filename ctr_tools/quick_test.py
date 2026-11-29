@@ -253,11 +253,17 @@ def find_shadps4(configured=None):
     (shadPS4QtLauncher.exe, depuis la v0.12 l'emulateur est un exe a part) -> version choisie dans ce lanceur ; reglage =
     dossier -> l'exe de l'emulateur dedans."""
     if configured and os.path.isdir(configured):
-        found = [f for f in glob.glob(os.path.join(configured, '*.exe')) if 'shadps4' in os.path.basename(f).lower()
-                 and 'launcher' not in os.path.basename(f).lower()]
-        if found:
+        exes = glob.glob(os.path.join(configured, '*.exe'))
+        found = [f for f in exes if 'shadps4' in os.path.basename(f).lower() and 'launcher' not in os.path.basename(f).lower()]
+        if found and not any('launcher' in os.path.basename(f).lower() for f in exes):   # dossier du lanceur : voir plus bas
             return sorted(found, key=os.path.getmtime)[-1]
-    if configured and os.path.isfile(configured) and 'launcher' not in os.path.basename(configured).lower():
+        if found:
+            configured = sorted(found, key=os.path.getmtime)[-1]      # (a defaut de version dans le lanceur)
+    # 2026-11-27 : shadPS4.exe choisi A COTE du lanceur Qt (Bureau\ps4 : ancien emulateur d'aout 2025 laisse dans le
+    # dossier du lanceur) : il demarrait sans lancer le jeu ; c'est la version choisie dans le lanceur qui compte
+    beside = bool(configured) and os.path.isfile(configured) and any(
+        'launcher' in f.lower() for f in os.listdir(os.path.dirname(configured)) if f.lower().endswith('.exe'))
+    if configured and os.path.isfile(configured) and 'launcher' not in os.path.basename(configured).lower() and not beside:
         return configured
     root = os.path.join(os.environ.get('APPDATA', ''), 'shadPS4QtLauncher')
     ini = configparser.ConfigParser(interpolation=None, strict=False)
@@ -269,7 +275,7 @@ def find_shadps4(configured=None):
     except (configparser.Error, OSError):
         pass
     found = sorted(glob.glob(os.path.join(root, 'versions', '*', 'shadPS4*.exe')), key=os.path.getmtime)
-    return found[-1] if found else None
+    return found[-1] if found else (configured if beside else None)     # lanceur sans version : l'exe choisi
 
 
 def emulator_running():
@@ -437,15 +443,79 @@ def _popen_clean(cmd, cwd):
     return subprocess.Popen(cmd, cwd=cwd, env=clean_env())
 
 
-def launch(exe, game_root, track, on_exit=None, auto_ready=True, timeout=180):
-    """Lance shadPS4 sur le jeu ; fil de suivi : validation du choix perso / kart, puis on_exit() a la fermeture."""
-    since = time.time() - 2
-    EMU_IMAGE.add(os.path.basename(exe).lower())             # exe renomme (shadPS4-v0.13.exe...) : suivi aussi
-    game_id = os.path.basename(os.path.normpath(game_root)).split('-')[0] or 'CUSA13795'
-    key, key_name = cross_key(exe, game_id if game_id.upper().startswith('CUSA') else 'CUSA13795')
+# --- facons de lancer shadPS4 (2026-11-29, demande : « s'adapter a shadPS4, que ce soit shadPS4 ou shadPS4 Qt ; si le
+# lancement ne fonctionne pas, essayer d'autres parametres et enregistrer le bon ») -----------------------------------
+# Un essai = (exe de l'emulateur, forme de la ligne de commande). Reussi quand le journal montre le JEU qui tourne
+# (thread « Game:Main », chargement de niveau). Rate quand l'emulateur se ferme tout seul, ou que son journal avance
+# sans que le jeu demarre (fenetre de shadPS4 seule : ancienne version, option non comprise). Journal introuvable :
+# on ne coupe jamais (le jeu tourne peut-etre). Le bon essai est memorise par le serveur (config « shadps4_launch »).
+ARG_STYLES = {
+    'g': lambda eboot, root: ['-g', eboot],             # toutes les versions (anciennes : seule forme)
+    'path': lambda eboot, root: [eboot],                # versions recentes : chemin seul
+    'game': lambda eboot, root: ['--game', eboot],
+    'folder': lambda eboot, root: ['-g', root],         # dossier du jeu (certaines versions du lanceur)
+}
+ARG_LABEL = {'g': '-g eboot.bin', 'path': 'eboot.bin seul', 'game': '--game eboot.bin', 'folder': '-g dossier du jeu'}
+BOOT_MARKS = ('(game:main)', 'loading level', READY_MARK.lower())
+BOOT_TIMEOUT = 90          # s pour voir le jeu demarrer
+MAX_TRIES = 10
+
+
+def candidate_exes(configured=None):
+    """Emulateurs a essayer, le plus probable d'abord : celui de find_shadps4 (reglage / version du lanceur Qt), l'exe
+    choisi lui-meme, les autres versions du lanceur Qt (plus recente d'abord), les shadPS4*.exe a cote du reglage."""
+    out = []
+
+    def add(p):
+        runnable = p and (p.lower().endswith(('.exe', '.bat')) if sys.platform == 'win32' else os.access(p, os.X_OK))
+        if p and os.path.isfile(p) and runnable and 'launcher' not in os.path.basename(p).lower():
+            p = os.path.normpath(p)
+            if p.lower() not in (q.lower() for q in out):
+                out.append(p)
+    add(find_shadps4(configured))
+    if configured and os.path.isfile(configured):
+        add(configured)
+    root = os.path.join(os.environ.get('APPDATA', ''), 'shadPS4QtLauncher')
+    for f in sorted(glob.glob(os.path.join(root, 'versions', '*', 'shadPS4*.exe')), key=os.path.getmtime, reverse=True):
+        add(f)
+    if configured:
+        d = configured if os.path.isdir(configured) else os.path.dirname(configured)
+        for f in sorted(set(glob.glob(os.path.join(d, '*shadps4*.exe')) + glob.glob(os.path.join(d, '*shadPS4*'))
+                            + glob.glob(os.path.join(d, '*shadps4*'))),           # Linux : « shadps4 », AppImage
+                        key=os.path.getmtime, reverse=True):
+            add(f)
+    return out
+
+
+def launch_plans(configured=None, saved=None):
+    """[(exe, style)] dans l'ordre d'essai : le lancement memorise d'abord (s'il existe encore), puis chaque emulateur
+    avec chaque forme de ligne de commande."""
+    plans = []
+    if saved and os.path.isfile(saved.get('exe') or '') and saved.get('style') in ARG_STYLES:
+        plans.append((os.path.normpath(saved['exe']), saved['style']))
+    exes = candidate_exes(configured)
+    for tier in (('g', 'path'), ('game', 'folder')):    # formes courantes sur chaque emulateur d'abord, puis les rares
+        for exe in exes:
+            for style in tier:
+                if (exe, style) not in plans:
+                    plans.append((exe, style))
+    return plans[:MAX_TRIES]
+
+
+def _kill_emulator(proc, exe):
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    if sys.platform == 'win32':
+        subprocess.run(['taskkill', '/F', '/IM', os.path.basename(exe)], capture_output=True, creationflags=0x08000000)
+    t = time.time()
+    while emulator_running() and time.time() - t < 10:
+        time.sleep(0.3)
+
+
+def _logs_for(exe, since):
     logs = [_Log(os.path.join(ud, 'log', 'shad_log.txt'), since) for ud in user_dirs(exe)]   # celui qui avance compte
-    # -g : accepte par toutes les versions (anciennes : seule forme ; recentes : -g, --game ou chemin seul)
-    proc = _popen_clean([exe, '-g', os.path.join(game_root, 'eboot.bin')], os.path.dirname(exe))
 
     class _Logs:
         @property
@@ -455,13 +525,71 @@ def launch(exe, game_root, track, on_exit=None, auto_ready=True, timeout=180):
         def read(self):
             for l in logs:
                 l.read()
-    log = _Logs()
+    return _Logs()
+
+
+def launch(exe, game_root, track, on_exit=None, auto_ready=True, timeout=180, plans=None, on_success=None):
+    """Lance shadPS4 sur le jeu ; fil de suivi : essais successifs (plans = [(exe, style)], sinon exe avec « -g ») jusqu'a
+    ce que le jeu demarre (on_success(exe, style) : a memoriser), puis validation du choix perso / kart, puis on_exit()
+    a la fermeture."""
+    plans = list(plans or [(exe, 'g')])
+    eboot = os.path.join(game_root, 'eboot.bin')
     load_marks = (f"load {map_path(track)}".lower(), f"'{map_path(track).lower()}'")
-    _status('starting', f'shadPS4 lancé ({os.path.basename(os.path.dirname(exe)) or exe}), démarrage du jeu…')
+
+    def start(exe_, style):
+        EMU_IMAGE.add(os.path.basename(exe_).lower())       # exe renomme (shadPS4-v0.13.exe...) : suivi aussi
+        since = time.time() - 2
+        log = _logs_for(exe_, since)
+        proc = _popen_clean([exe_] + ARG_STYLES[style](eboot, game_root), os.path.dirname(exe_))
+        return proc, log
+
+    def boot(proc, log, exe_):
+        """'ok' (le jeu tourne), 'fail' (ferme ou fenetre sans jeu) ou 'unknown' (journal introuvable)."""
+        t0, grew = time.time(), False
+        while True:
+            log.read()
+            low = log.text.lower()
+            grew = grew or bool(low)
+            if any(m in low for m in BOOT_MARKS):
+                return 'ok'
+            if proc.poll() is not None and not emulator_running():
+                return 'fail'
+            if time.time() - t0 > BOOT_TIMEOUT:
+                return 'fail' if grew else 'unknown'
+            time.sleep(0.3)
+
+    failed = []
 
     def watch():
         nonlocal auto_ready
         try:
+            proc = log = exe_ = None
+            for n, (exe_, style) in enumerate(plans, 1):
+                name = os.path.basename(os.path.dirname(exe_)) or os.path.basename(exe_)
+                _status('starting', f'shadPS4 lancé ({name}, {ARG_LABEL[style]})' + (f' — essai {n}/{len(plans)}' if n > 1 else '')
+                        + ', démarrage du jeu…')
+                proc, log = start(exe_, style)
+                res = boot(proc, log, exe_)
+                if res == 'ok':
+                    if on_success:
+                        try:
+                            on_success(exe_, style)
+                        except Exception:  # noqa: BLE001 - memorisation ratee : le jeu tourne quand meme
+                            pass
+                    break
+                if res == 'unknown':                         # journal introuvable : on laisse tourner, rien memorise
+                    break
+                if n < len(plans):
+                    _status('starting', f'le jeu ne démarre pas avec {name} ({ARG_LABEL[style]}) : essai suivant…')
+                    _kill_emulator(proc, exe_)
+                else:
+                    failed.append(f'shadPS4 ne lance pas le jeu ({len(plans)} réglage(s) essayé(s)) : choisis l\'exécutable '
+                                  'de l\'émulateur (Fichier › Réglages › « Exécutable de shadPS4… »)')
+                    _status('error', failed[0])
+                    _kill_emulator(proc, exe_)
+                    return
+            game_id = os.path.basename(os.path.normpath(game_root)).split('-')[0] or 'CUSA13795'
+            key, key_name = cross_key(exe_, game_id if game_id.upper().startswith('CUSA') else 'CUSA13795')
             ready_at, presses, loaded, t0 = None, 0, False, time.time()
             while proc.poll() is None or emulator_running():       # le jeu peut tourner dans un 2e processus
                 log.read()
@@ -485,9 +613,11 @@ def launch(exe, game_root, track, on_exit=None, auto_ready=True, timeout=180):
         finally:
             if on_exit:
                 on_exit()
+            if failed:                                       # message d'echec garde (on_exit annonce « jeu normal remis »)
+                _status('error', failed[0] + ' — jeu normal remis')
 
     threading.Thread(target=watch, daemon=True).start()
-    return proc
+    return plans[0][0]
 
 
 def main(argv):

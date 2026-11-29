@@ -569,6 +569,8 @@
  <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 14V3M8 7l4-4 4 4M4 14v5h16v-5"/></symbol>
  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3M12 15v2"/></symbol>
  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.500A8 8 0 1 1 9.500 4a6.500 6.500 0 0 0 10.500 10.500z"/></symbol>
+ <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.600"/><path d="M4 17l5-5 3 3 3-4 5 6"/></symbol>
+ <symbol id="i-bomb" viewBox="0 0 24 24"><circle cx="10.500" cy="14" r="6.500"/><path d="M15 9.500l2-2M16 6.500l2 2M17.500 6.500c.5-2 2-3 3.500-2.500M19.500 2v1.500M22 4.500h-1.500"/></symbol>
  <symbol id="i-planet" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.500"/><path d="M5.500 9.500C2 11.500 1.500 13.500 3 14.500c2 1.300 8-.3 13-3.300s7.500-6 6-7c-1-.7-3 0-5 1"/></symbol>
  <symbol id="i-portal" viewBox="0 0 24 24"><path d="M12 12a2 2 0 1 1 2-2c0 3-3 5-6 4.500S3 11 4.500 7.500 11 2.500 15 4s6 6.500 4.500 10.500-6.500 6.500-10.500 5"/></symbol>
  <symbol id="i-cubeobj" viewBox="0 0 24 24"><path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9" stroke-dasharray="0"/><path d="M8 9.700v4.600l4 2.300"/></symbol>
@@ -816,6 +818,7 @@
     <label title="Le ciel de la piste (ou celui choisi dans Ambiance), comme en jeu"><input type="checkbox" id="vsky" checked> Ciel</label>
     <label title="La météo choisie dans Ambiance (pluie, orage, neige, feuilles, lucioles, pollen), autour de la caméra. Aperçu : en jeu, ce sont les effets des pistes d'origine"><input type="checkbox" id="vweather" checked> Météo</label>
     <label title="Coché : l'éclairage de l'ambiance (nuit, orage…) est montré tel quel, objets sombres compris. Décoché : l'ambiance colore la vue mais les objets restent bien visibles."><input type="checkbox" id="vambfull"> Ambiance fidèle (nuit sombre)</label>
+    <button id="vstartcam" title="Caméra placée derrière ta place sur la grille de départ, à hauteur de kart, comme la première image en jeu : pour comparer l'ambiance avec une capture du jeu">🏁 Vue du départ (comme en jeu)</button>
    </details>
    <details class="dsec" data-sec="perf"><summary>Performances</summary>
     <label title="Quand rien ne bouge, la vue n'est redessinée que quelques fois par seconde (la carte graphique souffle). Décoche si l'écran clignote en Édition."><input type="checkbox" id="vidle" checked> Vue au repos (moins de calcul)</label>
@@ -1420,7 +1423,7 @@ function applyGizmoAxes() {
   const yawOnly = mode === 'race' && selected?.kind && selected.kind !== 'boost' && gizmo.getMode() === 'rotate';
   gizmo.showX = gizmo.showY = !yawOnly;
   // poignees de taille : zones de transition, boosters et zones de chute (profondeur X, largeur Y, hauteur Z)
-  const sizable = selected?.kind === 'transition' || selected?.kind === 'boost' || selected?.kind === 'fallZone' || selected?.kind === 'portal' || selected?.kind === 'camZone' || selected?.kind === 'gravZone';
+  const sizable = selected?.kind === 'transition' || selected?.kind === 'boost' || selected?.kind === 'fallZone' || selected?.kind === 'portal' || selected?.kind === 'camZone' || selected?.kind === 'gravZone' || selected?.kind === 'secretDoor';
   if (mode === 'race' && selected?.kind && !sizable && gizmo.getMode() === 'scale') gizmo.setMode('translate');
   if (mode === 'race') gizmo.space = sizable && gizmo.getMode() === 'scale' ? 'local' : 'world';
 }
@@ -1721,9 +1724,9 @@ function renderBoostMarkers() {
     const m = new THREE.Mesh(new THREE.BoxGeometry(d[0], d[1], d[2]),
       new THREE.MeshBasicMaterial({ color: sel ? cSel : cBox, transparent: true, opacity: sel ? 0.3 : 0.15, depthWrite: false }));
     m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: cEdge })));
-    // plaque au sol + fleche (sens du turbo = +X local)
+    // plaque au sol + fleche (sens du turbo = +X local) ; plaque moulee sur le sol comme en jeu (fitBoostPad, 2026-11-29)
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(d[0], d[1]), new THREE.MeshBasicMaterial({ color: cPad, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthTest: false }));
-    pad.position.z = 5; pad.renderOrder = 12; pad.raycast = () => {};
+    pad.position.z = 5; pad.renderOrder = 12; pad.raycast = () => {}; pad.userData.isPad = true;
     const arrow = new THREE.Mesh(new THREE.ConeGeometry(Math.min(d[0], d[1]) * 0.25, d[0] * 0.6, 3), new THREE.MeshBasicMaterial({ color: 0x000000, depthTest: false, transparent: true, opacity: 1 }));
     // noire et dessinee apres la plaque et les faces de la boite (rendu transparent, renderOrder) : bien visible
     arrow.rotation.z = -Math.PI / 2; arrow.position.z = 15; arrow.renderOrder = 13; arrow.raycast = () => {};
@@ -1735,7 +1738,49 @@ function renderBoostMarkers() {
     m.rotation.set(b.tilt?.[0] || 0, b.tilt?.[1] || 0, b.yaw || 0);
     m.userData = { kind: 'boost', index: i, dims: [...d] };
     boostGroup.add(m);
+    if (!b.obj) fitBoostPad(m, pad, d);
   });
+}
+// plaque de booster moulee sur le sol dans l'editeur (2026-11-29, demande : la voir en direct) : grille dont chaque point
+// est pose sur le sol sous lui, decale le long de l'axe Z du booster (comme server._boost_fit_heights : meme plaque en
+// jeu, ou elle est plus fine). Points sans sol (bord hors de la route, trou) : hauteur du voisin le plus proche.
+const BOOST_PAD_CELL = 70, BOOST_PAD_MAX = 16, BOOST_PAD_LIFT = 3;
+function fitBoostPad(m, pad, d) {
+  m.updateMatrixWorld(true);
+  const sx = Math.abs(m.scale.x) || 1, sy = Math.abs(m.scale.y) || 1;
+  const n = Math.max(1, Math.min(BOOST_PAD_MAX, Math.ceil(d[0] * sx / BOOST_PAD_CELL)));
+  const k = Math.max(1, Math.min(BOOST_PAD_MAX, Math.ceil(d[1] * sy / BOOST_PAD_CELL)));
+  const e = m.matrixWorld.elements, ezz = Math.abs(e[10]) > 0.2 ? e[10] : 0.2;      // axe Z du booster, en z de la piste
+  const v = new THREE.Vector3(), H = [], known = [];
+  for (let i = 0; i <= n; i++) {
+    H.push([]);
+    for (let j = 0; j <= k; j++) {
+      v.set(-d[0] / 2 + d[0] * i / n, -d[1] / 2 + d[1] * j / k, 0).applyMatrix4(m.matrixWorld);
+      const g = groundZ(v.x, v.y, v.z + 300);
+      const h = g == null || Math.abs(g + BOOST_PAD_LIFT - v.z) > 400 ? null : (g + BOOST_PAD_LIFT - v.z) / ezz;
+      H[i].push(h); if (h != null) known.push([i, j, h]);
+    }
+  }
+  const geo = new THREE.PlaneGeometry(d[0], d[1], n, k), P = geo.attributes.position;
+  for (let q = 0; q < P.count; q++) {
+    const i = Math.round((P.getX(q) + d[0] / 2) / d[0] * n), j = Math.round((P.getY(q) + d[1] / 2) / d[1] * k);
+    let h = H[i]?.[j];
+    if (h == null) {                                        // sans sol : voisin le plus proche (sinon a plat)
+      let best = null;
+      for (const [a, c, hh] of known) { const dd = (a - i) ** 2 + (c - j) ** 2; if (!best || dd < best[0]) best = [dd, hh]; }
+      h = best ? best[1] : 0;
+    }
+    P.setZ(q, h);
+  }
+  P.needsUpdate = true;
+  pad.geometry.dispose(); pad.geometry = geo; pad.position.z = 2;
+  // quadrillage fin par-dessus (la couleur unie ne montre pas le relief)
+  let wire = pad.children.find(c => c.userData.isPadWire);
+  if (!wire) {
+    wire = new THREE.LineSegments(undefined, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthTest: false }));
+    wire.userData.isPadWire = true; wire.renderOrder = 12; wire.raycast = () => {}; pad.add(wire);
+  }
+  wire.geometry.dispose(); wire.geometry = new THREE.WireframeGeometry(geo);
 }
 // ---- zones de chute (_Design) : boites ou un kart qui entre reapparait --------------------------------------------
 // Un raccourci au-dessus d'une zone (T901 Boo Lake) renvoyait le kart en arriere : zones visibles, deplacables,
@@ -1918,6 +1963,162 @@ function renderGravSelection(valuesOnly) {
   });
   $('gzfocus').onclick = () => focusOn(z.pos);
   $('gzdel').onclick = () => deleteGravZone(selected.index);
+}
+// ---- passages secrets (2026-11-28) : quand une arme le touche (bombe, missile...), un objet se deplace le long d'une
+// spline (direction et distance au choix) puis revient (mecanisme du mur de Tiger Temple : 4 entites copiees dans le
+// _Design, server.write_secret_doors / secret_passage.py). Deux sortes : kind 'wall' = mur de pierre du jeu (dims =
+// largeur, epaisseur, hauteur en po, base au sol) ; kind 'object' = objet du decor (clic droit > Passage secret), lien
+// {file, id} : le mur mobile prend son modele et sa pose (synchronises avant l'enregistrement), l'objet fixe est cache en jeu ----
+let secretDoors = [], secretDoorsLoaded = '[]';
+const secretGroup = new THREE.Group(); scene.add(secretGroup);
+const SECRET_DEFAULT = [30.8, 6.7, 30.2];                  // m : mur de Tiger Temple
+const SECRET_DIRS = [['down', 'Bas'], ['up', 'Haut'], ['left', 'Gauche'], ['right', 'Droite'], ['front', 'Avant'], ['back', 'Arrière']];
+const secretMesh = z => z.obj ? decorGroup.children.find(m => m.userData.file === z.obj.file && m.userData.obj?.id === z.obj.id) : null;
+const objSecretIndex = m => secretDoors.findIndex(z => !z.deleted && z.obj && z.obj.file === m.userData.file && z.obj.id === m.userData.obj?.id);
+// taille (po) de l'objet / du mur dans son repere, echelle comprise
+function secretSize(z) {
+  if (z.kind !== 'object') return [...z.dims];
+  const b = z.bbox || [[-50, -50, 0], [50, 50, 100]];
+  return [0, 1, 2].map(k => Math.abs((b[1][k] - b[0][k]) * (z.scale?.[k] ?? 1)));
+}
+const secretYaw = z => z.kind === 'object' ? (z.euler?.[2] || 0) : (z.yaw || 0);
+// deplacement (po, repere de la piste) : direction (axes de l'objet tournes de son cap ; haut / bas = verticale) x distance
+// (absente : taille de l'objet dans ce sens + 1 m), comme secret_passage.default_move
+function secretMove(z) {
+  const sz = secretSize(z), y = secretYaw(z), dir = z.dir || 'down';
+  if (dir === 'down' || dir === 'up') return [0, 0, (dir === 'down' ? -1 : 1) * (z.dist ? z.dist * 39.37 : sz[2] + 40)];
+  const [ax, len] = { right: [[1, 0], sz[0]], left: [[-1, 0], sz[0]], front: [[0, 1], sz[1]], back: [[0, -1], sz[1]] }[dir];
+  const d = z.dist ? z.dist * 39.37 : len + 40, c = Math.cos(y), s = Math.sin(y);
+  return [(ax[0] * c - ax[1] * s) * d, (ax[0] * s + ax[1] * c) * d, 0];
+}
+// direction / distance relues depuis le deplacement du fichier
+function secretDirOf(z, move) {
+  const L = Math.hypot(...move); if (L < 1) return { dir: 'down', dist: null };
+  if (Math.abs(move[2]) > 0.7 * L) return { dir: move[2] < 0 ? 'down' : 'up', dist: +(L / 39.37).toFixed(3) };
+  const y = secretYaw(z), lx = move[0] * Math.cos(y) + move[1] * Math.sin(y), ly = -move[0] * Math.sin(y) + move[1] * Math.cos(y);
+  const dir = Math.abs(lx) >= Math.abs(ly) ? (lx > 0 ? 'right' : 'left') : (ly > 0 ? 'front' : 'back');
+  return { dir, dist: +(L / 39.37).toFixed(3) };
+}
+function syncObjectSecrets() {
+  for (const z of secretDoors) {
+    if (z.deleted || z.kind !== 'object') continue;
+    const m = secretMesh(z), g = m?.geometry;
+    if (!g?.attributes?.position) continue;                  // decor pas encore charge : pose gardee
+    if (!g.boundingBox) g.computeBoundingBox();
+    const bb = g.boundingBox;
+    z.pos = m.position.toArray().map(v => Math.round(v * 100) / 100);
+    z.euler = [m.rotation.x, m.rotation.y, m.rotation.z].map(v => +v.toFixed(6));
+    z.scale = m.scale.toArray().map(v => +v.toFixed(6));
+    z.bbox = [bb.min.toArray(), bb.max.toArray()].map(v => v.map(c => Math.round(c * 10) / 10));
+    z.model = m.userData.obj.model;
+  }
+}
+function renderSecretMarkers() {
+  syncObjectSecrets();
+  secretGroup.clear();
+  secretDoors.forEach((z, i) => {
+    if (z.deleted) return;
+    const sel = selected?.kind === 'secretDoor' && selected.index === i, c = sel ? 0xffe27a : 0xc9a46a;
+    const mv = secretMove(z), mat = () => new THREE.LineBasicMaterial({ color: c });
+    const g = new THREE.Group();
+    g.userData = { kind: 'secretDoor', index: i, dims: z.kind === 'object' ? [1, 1, 1] : [...z.dims] };
+    if (z.kind === 'object') {
+      // silhouette de l'objet a l'arrivee + fleche depuis son centre ; boite cliquable a sa place
+      const m = secretMesh(z); if (!m) return;
+      const sz = secretSize(z), bb = z.bbox, ctr = new THREE.Vector3((bb[0][0] + bb[1][0]) / 2, (bb[0][1] + bb[1][1]) / 2, (bb[0][2] + bb[1][2]) / 2);
+      const geo = new THREE.BoxGeometry(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1], bb[1][2] - bb[0][2]); geo.translate(ctr.x, ctr.y, ctr.z);
+      const pick = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: sel ? 0.18 : 0.06, depthWrite: false }));
+      // repere du passage = place de l'objet (liste de la scene, « Centrer la vue »)
+      g.position.copy(m.position);
+      pick.rotation.copy(m.rotation); pick.scale.copy(m.scale); pick.userData = g.userData;
+      const ghost = new THREE.LineSegments(new THREE.EdgesGeometry(geo), mat());
+      ghost.position.set(...mv); ghost.rotation.copy(m.rotation); ghost.scale.copy(m.scale);
+      m.updateMatrixWorld(true);
+      const a = ctr.clone().applyMatrix4(m.matrixWorld).sub(m.position), b = a.clone().add(new THREE.Vector3(...mv));
+      g.add(pick, ghost, new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), mat()));
+      const lab = letterSprite('💣', '#fff'); lab.position.copy(a).add(new THREE.Vector3(0, 0, sz[2] / 2 + 150)); g.add(lab);
+      secretGroup.add(g);
+      return;
+    }
+    const d = z.dims, geo = new THREE.BoxGeometry(d[0], d[1], d[2]); geo.translate(0, 0, d[2] / 2);     // base au sol (pivot)
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: sel ? 0.45 : 0.3, depthWrite: false }));
+    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), mat()));
+    // arrivee du mur (silhouette) et trajet, dans le repere tourne du mur
+    const y = z.yaw || 0, lm = new THREE.Vector3(...mv).applyAxisAngle(new THREE.Vector3(0, 0, 1), -y);
+    const ghost = new THREE.LineSegments(new THREE.EdgesGeometry(geo), mat()); ghost.position.copy(lm); m.add(ghost);
+    m.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, d[2] / 2), lm.clone().add(new THREE.Vector3(0, 0, d[2] / 2))]), mat()));
+    const lab = letterSprite('💣', '#fff'); lab.position.z = d[2] + 150; m.add(lab);
+    m.position.set(...z.pos); m.rotation.z = y;
+    m.userData = g.userData;
+    secretGroup.add(m);
+  });
+}
+function selectSecretDoor(i) {
+  renderSecretMarkers();
+  select(secretGroup.children.find(x => x.userData.index === i) || null);
+}
+function deleteSecretDoor(i) {
+  secretDoors[i].deleted = true; select(null); renderSecretMarkers(); markDirty(); pushHistory();
+  status(secretDoors[i].kind === 'object' ? 'Passage secret retiré de l\'objet (enregistre pour l\'appliquer ; sa collision reste désactivée : clic droit > Activer la collision)'
+                                          : 'Passage secret supprimé (enregistre pour l\'appliquer)');
+}
+function addSecretDoorAtView() {
+  setContext('race');
+  const t = orbit.target, gz = groundZ(t.x, t.y, t.z) ?? t.z;
+  const d = new THREE.Vector3(); camera.getWorldDirection(d);
+  const yaw = Math.atan2(d.y, d.x) + Math.PI / 2;            // mur en travers de la vue (largeur perpendiculaire)
+  secretDoors.push({ name: null, kind: 'wall', pos: [Math.round(t.x), Math.round(t.y), Math.round(gz)], yaw: +yaw.toFixed(5),
+                     dims: SECRET_DEFAULT.map(v => Math.round(v * 39.37)), dir: 'down', dist: null });
+  renderSecretMarkers(); selectSecretDoor(secretDoors.length - 1); markDirty(); pushHistory();
+  status('Mur de passage secret ajouté au centre de la vue : place-le en travers de l\'entrée du raccourci (W / E / R), choisis sa direction, puis Enregistrer et réinstaller', 'ok');
+}
+// clic droit sur un objet du decor > Passage secret : modele importe ou de la bibliotheque (leur collision fixe peut etre retiree)
+function addObjectSecret(meshes) {
+  const ok = meshes.filter(m => !m.userData.isNew && objSecretIndex(m) < 0);
+  if (!ok.length) { status(meshes.some(m => m.userData.isNew) ? 'Enregistre d\'abord : une copie pas encore enregistrée ne peut pas devenir un passage secret' : 'Cet objet est déjà un passage secret', 'err'); return; }
+  for (const m of ok) secretDoors.push({ name: null, kind: 'object', obj: { file: m.userData.file, id: m.userData.obj.id }, dir: 'down', dist: null });
+  setSurface(ok, 'none');                                    // collision fixe retiree : la collision mobile la remplace
+  setContext('race');
+  renderSecretMarkers(); selectSecretDoor(secretDoors.length - 1); markDirty(); pushHistory();
+  status(`${ok.length} objet(s) en passage secret : il(s) se déplace(nt) quand une arme les touche, puis revien(nen)t. Choisis la direction et la distance, puis Enregistrer et réinstaller`, 'ok');
+}
+function renderSecretSelection(valuesOnly) {
+  const box = $('sel'), z = secretDoors[selected.index];
+  if (!z) return;
+  const m = v => (v / 39.37).toFixed(1), isObj = z.kind === 'object';
+  const autoDist = () => { const mv = secretMove({ ...z, dist: null }); return m(Math.hypot(...mv)); };
+  const val = (f, k) => f === 'dims' ? m(z.dims[+k]) : f === 'yaw' ? Math.round((z.yaw || 0) * 180 / Math.PI)
+    : f === 'dist' ? (z.dist ? (+z.dist).toFixed(1) : '') : z.pos[+k].toFixed(0);
+  if (valuesOnly && box.querySelector('[data-sd]')) {
+    box.querySelectorAll('[data-sd]').forEach(inp => { if (document.activeElement !== inp) inp.value = val(...inp.dataset.sd.split(':')); });
+    return;
+  }
+  const row = (f, label, n) => insRow(label, [...Array(n).keys()].map(k => `<input data-sd="${f}:${k}" type="number" value="${val(f, k)}"${f === 'dist' ? ` placeholder="${autoDist()} (auto)"` : ''}>`).join(''));
+  const objName = isObj ? (secretMesh(z)?.userData.obj.name || 'objet') : '';
+  box.innerHTML = insHead('Passage secret', `<span style="color:var(--muted);font-size:11px">${esc(z.name || 'nouveau')}</span>`)
+    + `<div class="inssub">${isObj ? `Objet « ${esc(objName)} » : quand une arme le touche` : 'Mur de pierre de Tiger Temple : quand une arme le touche'}
+      (bombe, missile, potion...), il se déplace dans la direction choisie puis revient à sa place peu après. Pose-le en travers
+      de l'entrée d'un raccourci. Les pilotes de l'ordinateur ne l'utilisent pas. Sons de Tiger Temple : ailleurs, sans doute muet.</div>`
+    + insBlock('Déplacement', `<div class="grid3">${SECRET_DIRS.map(([k, l]) => `<button data-sdir="${k}" class="${(z.dir || 'down') === k ? 'primary' : ''}">${l}</button>`).join('')}</div>`
+        + row('dist', 'Distance (m)', 1))
+    + (isObj ? insBlock('Objet', '<div class="inssub">Place, taille et orientation : celles de l\'objet (mode Décor). Sa collision fixe est désactivée : en jeu, il bouge avec la sienne.</div>')
+             : insBlock('Mur', row('dims', 'Largeur · épaisseur · hauteur (m)', 3))
+               + insBlock('Position', insXYZ + row('pos', 'Pied du mur (po)', 3) + row('yaw', 'Cap (°)', 1))
+               + insBlock('Outil', '<div class="grid3"><button data-g="translate">Déplacer<kbd>W</kbd></button><button data-g="rotate">Tourner<kbd>E</kbd></button><button data-g="scale">Taille<kbd>R</kbd></button></div>'))
+    + insBlock('Actions', `<div class="grid3">${isObj ? '' : '<button id="sdground">Poser au sol</button>'}<button id="sdfocus">Centrer la vue</button><button id="sddel" class="danger">${isObj ? 'Retirer' : 'Supprimer'}<kbd>Suppr</kbd></button></div>`);
+  box.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { gizmo.setMode(b.dataset.g); applyGizmoAxes(); });
+  box.querySelectorAll('[data-sdir]').forEach(b => b.onclick = () => { z.dir = b.dataset.sdir; selectSecretDoor(selected.index); markDirty(); pushHistory(); });
+  box.querySelectorAll('[data-sd]').forEach(inp => inp.onchange = () => {
+    const [f, k] = inp.dataset.sd.split(':'), v = parseFloat(inp.value);
+    if (f === 'dist') z.dist = isFinite(v) && v > 0 ? Math.min(300, v) : null;
+    else if (!isFinite(v)) return;
+    else if (f === 'dims') z.dims[+k] = Math.round(Math.min(150, Math.max(1, v)) * 39.37);
+    else if (f === 'yaw') z.yaw = v * Math.PI / 180; else if (f === 'pos') z.pos[+k] = v;
+    selectSecretDoor(selected.index); markDirty(); pushHistory();
+  });
+  if ($('sdground')) $('sdground').onclick = () => { const g = groundZ(z.pos[0], z.pos[1], z.pos[2] + 500); if (g != null) { z.pos[2] = Math.round(g); selectSecretDoor(selected.index); markDirty(); pushHistory(); } };
+  $('sdfocus').onclick = () => focusOn(isObj ? (secretMesh(z)?.position.toArray() || z.pos) : z.pos);
+  $('sddel').onclick = () => deleteSecretDoor(selected.index);
 }
 // points de reapparition (entites du _Design ou du _RaceSystem citees par les splines de position) : affichage seul
 let respawnPts = {};
@@ -2224,10 +2425,32 @@ function addBoost(pos, yaw, dims, opt = {}) {
          ', orienté dans le sens de la course et posé selon la pente — W déplacer, E tourner, R taille, clic droit : réglages ; enregistre puis installe');
 }
 // ajout depuis le panneau ou le menu : reglages demandes d'abord (couleur, puissance, reserve)
+// point du parcours (splines de position) a poser devant la camera (2026-11-29 : le centre de la vue tombait souvent loin
+// de la route, hors du sol ; le booster etait alors loin et dur a ramener) : parmi les points devant la camera a moins
+// de ~20° du centre de l'ecran, le plus proche d'elle ; sinon celui le plus pres du centre de l'ecran. -> {pos, yaw} | null
+function viewRoutePoint() {
+  const C = camera.position, D = new THREE.Vector3(); camera.getWorldDirection(D);
+  let near = null, centre = null;
+  for (const s of splines.filter(s => s.kind === 'position_paths')) {
+    const P = curvePoints(s.points);
+    for (let i = 0; i + 1 < P.length; i++) {
+      const v = P[i].clone().sub(C), along = v.dot(D);
+      if (along <= 0) continue;
+      const ang = Math.atan2(v.clone().sub(D.clone().multiplyScalar(along)).length(), along);
+      const cand = { pos: [P[i].x, P[i].y, P[i].z], yaw: Math.atan2(P[i + 1].y - P[i].y, P[i + 1].x - P[i].x), along, ang };
+      if (ang < 0.35 && (!near || along < near.along)) near = cand;
+      if (!centre || ang < centre.ang) centre = cand;
+    }
+  }
+  return near || centre;
+}
 async function addBoostAtView() {
   const r = await boostDialog(boosts.length ? boosts[boosts.length - 1] : {}, 'Nouveau booster');
   if (!r) return;
-  const t = orbit.target; addBoost([t.x, t.y, t.z], undefined, undefined, r);
+  const rp = viewRoutePoint(), t = orbit.target;
+  addBoost(rp ? rp.pos : [t.x, t.y, t.z], rp ? rp.yaw : undefined, undefined, r);
+  // booster pose loin du centre de la vue (route ailleurs) : la vue le suit
+  if (rp && rp.ang > 0.35) focusOn(boosts[boosts.length - 1].pos);
 }
 function selectBoost(i) { select(boostGroup.children.find(m => m.userData.index === i) || null); }
 // ---- objet booster (2026-11-27, demande utilisateur : clic droit sur un objet > Effet booster) ------------------------
@@ -2453,6 +2676,9 @@ function startChanged() {
     if (m && b) {
       b.pos = m.position.toArray(); b.yaw = m.rotation.z; b.tilt = [m.rotation.x, m.rotation.y];   // ordre ZYX
       if (gizmo.getMode() === 'scale') b.dims = [0, 1, 2].map(k => Math.max(50, Math.round(m.userData.dims[k] * Math.abs(m.scale.getComponent(k)))));
+      // plaque moulee recalculee pendant le geste (au plus ~15 fois par seconde)
+      const pad = m.children.find(c => c.userData.isPad), now = performance.now();
+      if (pad && now - (m.userData.fitAt || 0) > 60) { m.userData.fitAt = now; fitBoostPad(m, pad, m.userData.dims); }
     }
   } else if (sel.kind === 'fallZone') {
     const m = fallGroup.children.find(x => x.userData.index === sel.index), z = fallZones[sel.index];
@@ -2467,6 +2693,13 @@ function startChanged() {
       z.pos = m.position.toArray().map(v => Math.round(v));
       if (gizmo.getMode() === 'rotate') z.yaw = +m.rotation.z.toFixed(5);
       if (gizmo.getMode() === 'scale') z.dims = [0, 1, 2].map(k => Math.max(100, Math.round(m.userData.dims[k] * Math.abs(m.scale.getComponent(k)))));
+    }
+  } else if (sel.kind === 'secretDoor') {
+    const m = secretGroup.children.find(x => x.userData.index === sel.index), z = secretDoors[sel.index];
+    if (m && z) {
+      z.pos = m.position.toArray().map(v => Math.round(v));
+      if (gizmo.getMode() === 'rotate') z.yaw = +m.rotation.z.toFixed(5);
+      if (gizmo.getMode() === 'scale') z.dims = [0, 1, 2].map(k => Math.max(40, Math.round(m.userData.dims[k] * Math.abs(m.scale.getComponent(k)))));
     }
   } else if (sel.kind === 'camZone') {
     const m = camGroup.children.find(x => x.userData.index === sel.index), z = camZones[sel.index];
@@ -2576,6 +2809,7 @@ function renderStartSelection(valuesOnly) {
   if (sel.kind === 'fallZone') { renderFallSelection(valuesOnly); return; }
   if (sel.kind === 'camZone') { renderCamSelection(valuesOnly); return; }
   if (sel.kind === 'gravZone') { renderGravSelection(valuesOnly); return; }
+  if (sel.kind === 'secretDoor') { renderSecretSelection(valuesOnly); return; }
   if (sel.kind === 'grid') { ({ pos, yaw } = startGrid[sel.index]); }
   else if (sel.kind === 'gridAll') { pos = gridPivot.position.toArray(); yaw = gridPivot.rotation.z; }
   else if (sel.kind === 'tpArrival') { ({ pos, yaw } = teleporters[sel.name]); }
@@ -2884,6 +3118,11 @@ function select(handle) {
     renderGravMarkers();
     if (selected?.kind === 'gravZone') handle = gravGroup.children.find(x => x.userData.index === selected.index);
     
+  }
+  if (was === 'secretDoor' || selected?.kind === 'secretDoor') {
+    renderSecretMarkers();
+    if (selected?.kind === 'secretDoor' && secretDoors[selected.index]?.kind !== 'object')
+      handle = secretGroup.children.find(x => x.userData.index === selected.index);
   }
   if (was === 'camZone' || selected?.kind === 'camZone') {
     renderCamMarkers();
@@ -3884,6 +4123,7 @@ async function clearRaceScene() {
   fallZones.forEach(z => { z.deleted = true; });
   camZones.forEach(z => { z.deleted = true; }); renderCamMarkers();
   gravZones.forEach(z => { z.deleted = true; }); renderGravMarkers();      // zones de gravite aussi (oubliees, 2026-11-17)
+  secretDoors.forEach(z => { z.deleted = true; }); renderSecretMarkers();
   designPoses = { ...designPoses, ...moves.design_moves, ...respawns };
   raceEntityPositions = { ...raceEntityPositions, ...moves.race_moves };
   realignGridOnFinish(true);
@@ -4363,11 +4603,11 @@ addEventListener('keydown', e => {
     return;
   }
   if (!selected) return;
-  if (selected.kind === 'fallZone' || selected.kind === 'camZone' || selected.kind === 'gravZone') {
+  if (selected.kind === 'fallZone' || selected.kind === 'camZone' || selected.kind === 'gravZone' || selected.kind === 'secretDoor') {
     if (e.key === 'w' || e.key === 'z') { gizmo.setMode('translate'); applyGizmoAxes(); }
     if (e.key === 'e') { gizmo.setMode('rotate'); applyGizmoAxes(); }
     if (e.key === 'r') { gizmo.setMode('scale'); applyGizmoAxes(); }
-    if (e.key === 'Delete') ({ camZone: deleteCamZone, gravZone: deleteGravZone }[selected.kind] || deleteFallZone)(selected.index);
+    if (e.key === 'Delete') ({ camZone: deleteCamZone, gravZone: deleteGravZone, secretDoor: deleteSecretDoor }[selected.kind] || deleteFallZone)(selected.index);
     else if (e.key === 'Escape') select(null);
     return;
   }
@@ -4435,7 +4675,7 @@ const decorSnap = () => JSON.stringify({ edits: dEdits, ops: dOps, lights });
 const raceSnap = () => JSON.stringify({ splines: splines.map(s => ({ name: s.name, kind: s.kind, shortcut: s.shortcut, points: s.points,
     isNew: s.isNew, template: s.template, visible: s.visible, respawns: s.respawns })), transitions, starting, deleted,
     startGrid, playerStart, replacedAi, designPoses, raceEntityPositions, crates, boosts, teleporters, flyby,
-    deletedTransitions, sectionMerges, fallZones, portals, camZones, gravZones });
+    deletedTransitions, sectionMerges, fallZones, portals, camZones, gravZones, secretDoors });
 function snapshotState() { return JSON.stringify({ r: raceSnap(), d: decorSnap() }); }
 // etat enregistre de chaque partie : « Enregistrer » n'envoie que celle(s) qui ont change
 let savedSnap = { r: null, d: null };
@@ -4493,6 +4733,7 @@ function restoreState(s) {
     boosts = st.boosts || []; teleporters = st.teleporters || {}; flyby = st.flyby || {};
     deletedTransitions = st.deletedTransitions || []; sectionMerges = st.sectionMerges || {};
     fallZones = st.fallZones || []; portals = st.portals || {}; camZones = st.camZones || []; gravZones = st.gravZones || []; renderGravMarkers();
+    secretDoors = st.secretDoors || []; renderSecretMarkers();
     select(null); renderTransitionMarkers(); renderStartMarkers(); renderCrateMarkers(); renderBoostMarkers(); renderFallMarkers(); renderPortalMarkers();
     renderCamMarkers();
     renderTeleportMarkers(); renderFlybyMarkers(); renderFlybyPanel(); renderPanel();
@@ -4639,6 +4880,7 @@ gizmo.addEventListener('dragging-changed', e => {
   if (!e.value && mode === 'race' && selected?.kind === 'fallZone' && gizmo.getMode() === 'scale') selectFallZone(selected.index);
   if (!e.value && mode === 'race' && selected?.kind === 'camZone' && gizmo.getMode() === 'scale') selectCamZone(selected.index);
   if (!e.value && mode === 'race' && selected?.kind === 'gravZone' && gizmo.getMode() === 'scale') selectGravZone(selected.index);
+  if (!e.value && mode === 'race' && selected?.kind === 'secretDoor' && gizmo.getMode() === 'scale') selectSecretDoor(selected.index);
   if (!e.value && mode === 'race' && selected?.kind === 'portal' && gizmo.getMode() === 'scale') selectPortal(selected.name);
   if (!e.value && dirty) pushHistory();
 });
@@ -4898,6 +5140,7 @@ async function loadDecor(keepCamera, refreshCol = !!keepCamera) {
   status(`Décor : ${n} objets, ${models.length} modèles, ${decor.files.length} fichiers` + (decor.files.some(f => f.saved) ? ' (versions enregistrées)' : ''), 'ok');
   loadAnimated();                                        // objets animes poses (liste a part, copies a l'installation)
   creator?.rehide();
+  if (secretDoors.some(z => z.kind === 'object')) { renderSecretMarkers(); secretDoorsLoaded = JSON.stringify(secretDoors); }   // passages sur objet : leur objet est la
   // une seule map en cours : base de la piste chargee en arriere-plan ; modifiee depuis la generation -> son apercu ici
   if (creator && !creator.active) creator.loadQuiet().then(() => { if (!creator.active) setBasePreview(); });
 }
@@ -5336,6 +5579,11 @@ async function openDecorMenu(x, y) {
         + item('Retirer l\'effet booster', 'boostdel')
       : item('⚡ Effet booster (turbo)…', 'boostadd', { disabled: sel.every(m => m.userData.isNew),
              title: sel.every(m => m.userData.isNew) ? 'enregistre d\'abord les copies' : 'l\'objet donne un turbo quand un kart roule dessus ou le traverse : puissance et réserve au choix' }))
+    // passage secret (2026-11-28) : l'objet se deplace quand une arme le touche, puis revient
+    + (sel.some(m => objSecretIndex(m) >= 0)
+      ? item('💣 Réglages du passage secret…', 'secretset') + item('Retirer le passage secret', 'secretdel')
+      : item('💣 Passage secret (bouge quand une arme le touche)…', 'secretadd', { disabled: !imported.length || imported.every(m => m.userData.isNew),
+             title: !imported.length ? 'seulement pour les modèles importés et les objets de la bibliothèque' : 'l\'objet se déplace (direction au choix) quand une bombe ou une arme le touche, puis revient : entrée de raccourci' }))
     + sep
     + item('✏ Modifier la forme et les textures…', 'shape', { disabled: !(one && !obj.invisible),
              title: 'points déplaçables au gizmo, une texture par face ; l\'objet devient un modèle importé' })
@@ -5410,6 +5658,10 @@ async function openDecorMenu(x, y) {
     if (a === 'glow') return obj.glow == null ? glowGameObject(one) : setObjectGlow(one, !obj.glow);
     if (a === 'wall') return setInvisible(one, !obj.invisible);
     if (a === 'zone') { $('dwallzone').click(); return; }
+    if (a === 'secretadd') return addObjectSecret(imported);
+    if (a === 'secretset') { const i = objSecretIndex(sel.find(m => objSecretIndex(m) >= 0)); setContext('race'); return selectSecretDoor(i); }
+    if (a === 'secretdel') { sel.map(objSecretIndex).filter(i => i >= 0).forEach(i => { secretDoors[i].deleted = true; }); renderSecretMarkers(); markDirty(); pushHistory();
+      return status('Passage secret retiré (enregistre pour l\'appliquer ; la collision de l\'objet reste désactivée : clic droit > Activer la collision)', 'ok'); }
     if (a === 'boostadd') return addObjectBoost(sel);
     if (a === 'boostset') return editObjectBoost(sel);
     if (a === 'boostdel') return removeObjectBoost(sel);
@@ -5709,6 +5961,7 @@ async function scaleMap(f, P, off = [0, 0, 0], killzFloor = null) {
   fallZones = fallZones.map(z => ({ ...z, pos: S(z.pos), dims: z.dims.map(v => v * f) }));
   camZones = camZones.map(z => ({ ...z, pos: S(z.pos), dims: z.dims.map(v => v * f) }));
   gravZones = gravZones.map(z => ({ ...z, pos: S(z.pos), dims: z.dims.map(v => v * f) }));
+  secretDoors = secretDoors.map(z => z.kind === 'object' ? { ...z, dist: z.dist ? z.dist * f : z.dist } : { ...z, pos: S(z.pos), dims: z.dims.map(v => v * f), dist: z.dist ? z.dist * f : z.dist });
   const r1 = await saveRace({ killz: killzFloor ?? P[2] + (sp.killz - P[2]) * f + off[2] });
   // lumieres ajoutees (fichier _Lighting) : position et portee, enregistrees avec le decor ci-dessous
   lights = lights.map(l => ({ ...l, pos: S(l.pos), radius: Math.min(50000, l.radius * f) }));
@@ -6770,6 +7023,8 @@ function deleteDecor() {
     boosts = boosts.filter(b => !(b.obj && keys.has(b.obj.file + '|' + b.obj.id)));
     renderBoostMarkers();
   }
+  gone.map(objSecretIndex).filter(i => i >= 0).forEach(i => { secretDoors[i].deleted = true; });   // objet supprime : son passage secret aussi
+  renderSecretMarkers();
   setDecorSelection([]);
   for (const m of gone) {
     const { obj, file } = m.userData, e = editsOf(file);
@@ -6896,6 +7151,7 @@ function sceneModel() {
     // base pas encore generee : zones refaites par la generation, ni affichees ni listees
     { key: 'falls', label: 'Zones de chute', color: '#ff6b6b', items: raceHiddenByBase ? [] : ofGroup(fallGroup, 'fallZone', 'zone de chute', selectFallZone, 'fallZone') },
     { key: 'gravs', label: 'Zones de gravité', color: '#9b7bff', items: ofGroup(gravGroup, 'gravZone', 'zone de gravité', selectGravZone, 'gravZone') },
+    { key: 'secrets', label: 'Passages secrets', color: '#c9a46a', items: ofGroup(secretGroup, 'secretDoor', 'passage secret', selectSecretDoor, 'secretDoor') },
     { key: 'cams', label: 'Zones caméra', color: '#37c8ff', items: raceHiddenByBase ? [] : ofGroup(camGroup, 'camZone', 'zone caméra', selectCamZone, 'camZone') },
   ];
 }
@@ -7024,24 +7280,40 @@ async function loadSkyAndWeather() {
   let info;
   try { info = await (await fetch('/api/sky_info?track=' + encodeURIComponent(track))).json(); } catch (e) { return; }
   if (info.error) return;
-  if ((info.model || '') !== skyModel) {
-    skyModel = info.model || '';
+  await showSkyModels(info);
+  setWeatherPreview(info.weather?.preset || '', info.weather?.density ?? 100);
+}
+async function showSkyModels(info) {
+  // toutes les couches du ciel (2026-11-29 : Inferno Island = ciel + etoiles ; seule la derniere etait montree), dans
+  // l'ordre des champs de l'eclairage, puis le voile de brouillard du jeu (« Assombrir le ciel », voir previewAmbiance)
+  const models = info.models?.length ? info.models : (info.model ? [info.model] : []), key = models.join('|');
+  if (key !== skyModel) {
+    skyModel = key;
     if (skyMesh) { scene.remove(skyMesh); skyMesh = null; }
-    if (skyModel) {
+    if (models.length) {
       try {
-        const mine = skyModel, g = await getGeometry(skyModel);
+        const mine = key, geos = await Promise.all(models.map(m => getGeometry(m).catch(() => null)));
         if (mine !== skyModel) return;                         // piste changee pendant le chargement
-        const mats = [new THREE.MeshBasicMaterial({ color: 0x5a6a80, side: THREE.DoubleSide, depthWrite: false, depthTest: false, fog: false }),
-          ...(g.userData.texKeys || []).map(k => new THREE.MeshBasicMaterial({ map: textureMaterial(k).map, side: THREE.DoubleSide,
-                                                                               depthWrite: false, depthTest: false, fog: false }))];
-        skyMesh = new THREE.Mesh(g, mats);
-        skyMesh.scale.setScalar(20); skyMesh.renderOrder = -1000; skyMesh.frustumCulled = false;
+        const grp = new THREE.Group();
+        geos.forEach((g, k) => {
+          if (!g) return;
+          const mats = [new THREE.MeshBasicMaterial({ color: 0x5a6a80, side: THREE.DoubleSide, depthWrite: false, depthTest: false, fog: false, visible: k === 0 }),
+            ...(g.userData.texKeys || []).map(t => new THREE.MeshBasicMaterial({ map: textureMaterial(t).map, side: THREE.DoubleSide,
+                                                                                 depthWrite: false, depthTest: false, fog: false,
+                                                                                 ...(k ? { blending: THREE.AdditiveBlending } : {}) }))];
+          // couches du dessus (etoiles) ajoutees ; pas « transparent » : dessinees avant la piste
+          const m = new THREE.Mesh(g, mats);
+          m.scale.setScalar(20); m.renderOrder = -1000 + k; m.frustumCulled = false;
+          grp.add(m);
+        });
+        grp.add(skyVeil());
+        skyMesh = grp;
         skyMesh.visible = $('vsky').checked; skyMesh.userData.isSky = true;
         scene.add(skyMesh);
+        if (ambLast[0]) previewAmbiance(...ambLast);
       } catch (e) { /* ciel illisible : fond uni */ }
     }
   }
-  setWeatherPreview(info.weather?.preset || '', info.weather?.density || 'normal');
 }
 const WX_LOOK = {   // n : particules (densite normale), v : chute (po/s), wind : vent, size, color, kind
   rain:      { n: 2600, v: 3600, wind: 300, size: 140, color: 0xb8c8e8, kind: 'streak', opacity: 0.55 },
@@ -7051,6 +7323,7 @@ const WX_LOOK = {   // n : particules (densite normale), v : chute (po/s), wind 
   leaves:    { n: 500, v: 160, wind: 140, size: 60, color: 0xff8fc8, kind: 'flake', opacity: 0.95, sway: 260 },
   fireflies: { n: 300, v: 0, wind: 0, size: 40, color: 0xfff27a, kind: 'glow', opacity: 1, sway: 160 },
   pollen:    { n: 700, v: -15, wind: 40, size: 16, color: 0xfff6c8, kind: 'glow', opacity: 0.8, sway: 90 },
+  ash:       { n: 1800, v: 140, wind: 180, size: 26, color: 0xff7a2a, kind: 'glow', opacity: 0.85, sway: 140 },   // cendres / braises (2026-11-29)
 };
 const WX_BOX = [7000, 7000, 3500];                          // demi-etendue autour de la camera (po, ~180 m)
 let wxDot = null;
@@ -7067,7 +7340,8 @@ function setWeatherPreview(preset, density) {
   weatherKey = key;
   if (weatherFx) { scene.remove(weatherFx.group); weatherFx.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); weatherFx = null; }
   const L = WX_LOOK[preset]; if (!L) return;
-  const mul = ({ low: 0.6, normal: 1, high: 1.6 }[density] || 1) * (LOWGFX ? 0.4 : 1), n = Math.round(L.n * mul);
+  const pct = typeof density === 'number' ? density : ({ low: 63, normal: 100, high: 143 }[density] || 100);   // intensite en %
+  const mul = Math.min(3, pct / 100) * (LOWGFX ? 0.4 : 1), n = Math.round(L.n * mul);
   const P = new Float32Array(n * 3), seed = new Float32Array(n);
   for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) P[i * 3 + k] = (Math.random() * 2 - 1) * WX_BOX[k]; seed[i] = Math.random() * 6.283; }
   const group = new THREE.Group(); let obj;
@@ -9993,7 +10267,7 @@ function setBasePreview(want = true, quiet = false) {
 // Rien de selectionne : fiche « Piste » (etat, ce qu'il y a sur la map, actions utiles) a la place d'un panneau vide.
 // Etat relu 3 fois par seconde (une signature evite de redessiner) : aucun des nombreux chemins de selection n'est touche.
 const KIND_LABEL = { crate: 'Caisse', crateGroup: 'Caisses', boost: 'Booster', grid: 'Place de la grille', gridAll: 'Grille de départ',
-  transition: 'Transition', fallZone: 'Zone de chute', camZone: 'Zone caméra', gravZone: 'Zone de gravité', portal: 'Portail', portalArrival: 'Arrivée de portail',
+  transition: 'Transition', fallZone: 'Zone de chute', camZone: 'Zone caméra', gravZone: 'Zone de gravité', secretDoor: 'Passage secret', portal: 'Portail', portalArrival: 'Arrivée de portail',
   tpArrival: 'Arrivée de téléporteur', flyPose: 'Caméra du survol' };
 const BASE_TOOL = { route: 'Route', edges: 'Bords', bridge: 'Pont', terrain: 'Relief', paint: 'Peinture', props: 'Décor' };
 function inspectorSelection() {
@@ -10332,6 +10606,7 @@ const MENUS = [
     { label: '⚡ Booster au centre de la vue…', only: 'race', run: addBoostAtView },
     { label: '🌀 Checkpoint téléporteur…', only: 'race', run: () => startCheckpointPick(true) },
     { label: '🪐 Zone de gravité au centre de la vue', only: 'race', run: () => { setContext('race'); addGravZoneAtView(); } },
+    { label: '💣 Mur de passage secret (s\'ouvre avec une arme)', only: 'race', run: addSecretDoorAtView },
     { label: '📚 Objet du jeu (bibliothèque)…', only: 'decor', run: clickId('dlib') },
     { label: '🎞 Objet animé (animaux, bannières, ballons…)…', only: 'decor', run: clickId('danim') },
     { label: '💡 Lumière au centre de la vue', only: 'decor', run: clickId('dltadd') },
@@ -10615,6 +10890,15 @@ async function loadTrack(name, keepCamera) {
   gravZones = (d.grav_zones || []).map(z => ({ ...z, pos: [...z.pos], dims: [...z.dims] }));
   gravZonesLoaded = JSON.stringify(gravZones);
   renderGravMarkers();
+  // passages secrets : tailles en m cote serveur, en po ici (gizmo)
+  secretDoors = (d.secret_doors || []).map(z => {
+    const o = z.kind === 'object'
+      ? { name: z.name, kind: 'object', obj: z.obj || null, pos: [...z.pos], euler: [...z.euler], scale: [...z.scale], model: z.model }
+      : { name: z.name, kind: 'wall', pos: [...z.pos], yaw: z.yaw || 0, dims: [z.width, z.thick, z.height].map(v => Math.round(v * 39.37)) };
+    return { ...o, ...secretDirOf(o, z.move || [0, 0, 0]) };
+  }).filter(z => z.kind !== 'object' || z.obj);
+  secretDoorsLoaded = JSON.stringify(secretDoors);
+  renderSecretMarkers();
   renderCamMarkers();
   loadRespawnPoints();
   flybyShots = d.flyby || [];
@@ -10695,6 +10979,10 @@ async function saveRace(extra = {}) {
       cam_zones: JSON.stringify(camZones) !== camZonesLoaded ? camZones : undefined,
       // zones de gravite : ajoutees (sans nom), deplacees, redimensionnees, valeur changee, supprimees
       grav_zones: JSON.stringify(gravZones) !== gravZonesLoaded ? gravZones : undefined,
+      // passages secrets : ajoutes (sans nom), deplaces, redimensionnes, supprimes (tailles renvoyees en m)
+      secret_doors: (syncObjectSecrets(), JSON.stringify(secretDoors) !== secretDoorsLoaded) ? secretDoors.map(z => z.deleted ? { name: z.name, deleted: true }
+        : z.kind === 'object' ? { name: z.name, kind: 'object', obj: z.obj, model: z.model, pos: z.pos, euler: z.euler, scale: z.scale, bbox: z.bbox, move: secretMove(z) }
+        : { name: z.name, kind: 'wall', pos: z.pos, yaw: z.yaw, width: z.dims[0] / 39.37, thick: z.dims[1] / 39.37, height: z.dims[2] / 39.37, move: secretMove(z) }) : undefined,
       // survol d'introduction : plans modifies ({} = tous d'origine), seulement s'ils ont change
       flyby: JSON.stringify(flyby) !== flybyLoaded ? flyby : undefined };
     const r = await api('/api/save', body);
@@ -11271,21 +11559,115 @@ const hemi = scene.children.find(l => l.isHemisphereLight);
 // la scene mais l'eclairage ne descend pas sous AMB_MIN_* (le sable, non eclaire, restait clair a cote d'objets noirs) ;
 // Affichage › « Ambiance fidèle » rend la vraie nuit
 const AMB_MIN_HEMI = 0.75, AMB_MIN_SUN = 0.8;
-let ambLast = [null, null];
+var ambLast = [null, null];
+// Apercu plus fidele (2026-11-29, « l'editeur n'est pas fiable » : piste rouge en jeu, ciel nocturne dans l'editeur) :
+// - brouillard du jeu (couleur entre fog_color et fog_sun_color, densite par metre a partir de fog_start) ;
+// - voile sur le ciel : sky_fade (« Assombrir le ciel ») fond le ciel dans le brouillard, cote soleil plus clair ;
+// - exposition, saturation, contraste et teinte : filtre de couleur sur la vue, relatif a l'eclairage d'origine.
+// « Ambiance fidèle » decochee : brouillard allege et pas d'assombrissement, pour garder la vue lisible.
+// var + fabrique : le ciel peut se charger avant que le module n'arrive ici
+var veilMat_ = null;
+function veilMatOf() { return veilMat_ ??= new THREE.ShaderMaterial({
+  uniforms: { fogCol: { value: new THREE.Color(0, 0, 0) }, sunCol: { value: new THREE.Color(0, 0, 0) }, sunDir: { value: new THREE.Vector3(0, 0, 1) }, amount: { value: 0 } },
+  vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform vec3 fogCol; uniform vec3 sunCol; uniform vec3 sunDir; uniform float amount; varying vec3 vDir;
+    void main() { vec3 d = normalize(vDir); float s = pow(max(dot(d, sunDir), 0.0), 3.0);
+      float h = clamp(d.z, 0.0, 1.0);
+      vec3 c = mix(mix(fogCol, sunCol, 0.45), sunCol, s);
+      gl_FragColor = vec4(c, amount * (1.0 - 0.25 * h)); }`,
+  // pas « transparent » : three.js dessinerait le voile apres la piste (sans test de profondeur, par-dessus tout)
+  transparent: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  depthWrite: false, depthTest: false, side: THREE.BackSide, fog: false }); }
+function skyVeil() {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), veilMatOf());
+  m.renderOrder = -990; m.frustumCulled = false; m.userData.veil = true;
+  return m;
+}
+let ambFilterEl = null;
+function ambFilter(gain, sat, con, bright) {
+  if (!ambFilterEl) {
+    ambFilterEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    ambFilterEl.setAttribute('style', 'position:absolute;width:0;height:0');
+    ambFilterEl.innerHTML = '<filter id="ambtint" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0"/></filter>';
+    document.body.appendChild(ambFilterEl);
+  }
+  const [r, g, b] = gain, off = Math.abs(r - 1) + Math.abs(g - 1) + Math.abs(b - 1) > 0.01;
+  ambFilterEl.querySelector('feColorMatrix').setAttribute('values', `${r} 0 0 0 0 0 ${g} 0 0 0 0 0 ${b} 0 0 0 0 0 1 0`);
+  const f = [Math.abs(bright - 1) > 0.01 ? `brightness(${bright.toFixed(3)})` : '', Math.abs(con - 1) > 0.01 ? `contrast(${con.toFixed(3)})` : '',
+             Math.abs(sat - 1) > 0.01 ? `saturate(${sat.toFixed(3)})` : '', off ? 'url(#ambtint)' : ''].filter(Boolean).join(' ');
+  renderer.domElement.style.filter = f;
+}
 function previewAmbiance(v, orig) {
   ambLast = [v, orig];
-  if (!v || !orig) { sun.color.setRGB(1, 1, 1); sun.intensity = 1.2; if (hemi) hemi.intensity = 1.0; scene.background = new THREE.Color(0x0d1226); return; }
+  if (!v || !orig) { sun.color.setRGB(1, 1, 1); sun.intensity = 1.2; if (hemi) { hemi.intensity = 1.0; hemi.color.set(0xdfe8ff); hemi.groundColor.set(0x303030); } scene.background = new THREE.Color(0x0d1226);
+                     scene.fog = null; veilMatOf().uniforms.amount.value = 0; ambFilter([1, 1, 1], 1, 1, 1); return; }
   const full = $('vambfull')?.checked;
-  sun.color.setRGB(...v.sun_color);
-  sun.intensity = 1.2 * Math.min(2, (v.sun_intensity ?? 4) / Math.max(0.1, orig.sun_intensity));
+  sun.color.setRGB(...(v.sun_color || [1, 1, 1]));
+  sun.intensity = 1.2 * Math.min(2, (v.sun_intensity ?? 4) / Math.max(0.1, orig.sun_intensity ?? 4));
   if (hemi) hemi.intensity = Math.max(0.15, v.ambient ?? 1) * (v.exposure < 0 ? 0.6 : 1);
+  if (hemi && v.fog_color) {                              // le decor prend la couleur de l'atmosphere, comme en jeu
+    const w = new THREE.Color(1, 1, 1);
+    hemi.color.copy(w).lerp(new THREE.Color(...(v.fog_sun_color || v.fog_color)), 0.2);
+    hemi.groundColor.setRGB(0.19, 0.19, 0.19).lerp(new THREE.Color(...v.fog_color), 0.35);
+  }
   if (!full) { sun.intensity = Math.max(AMB_MIN_SUN, sun.intensity); if (hemi) hemi.intensity = Math.max(AMB_MIN_HEMI, hemi.intensity); }
-  scene.background = new THREE.Color(...v.fog_color).multiplyScalar(0.35);
+  const fc = new THREE.Color(...(v.fog_color || [0.5, 0.5, 0.5])), fs = new THREE.Color(...(v.fog_sun_color || v.fog_color || [0.5, 0.5, 0.5]));
+  const mid = fc.clone().lerp(fs, 0.5);
+  // brouillard : opaque a ~90 % apres 3 x 2,3 / densite metres, allege en vue lisible
+  const dens = Math.max(0, v.fog_density ?? 0), near = Math.max(0, v.fog_start ?? 0);
+  if (dens > 1e-6) {
+    // x3 : compare a une capture en jeu (T933, densite 0,005 : decor encore net a 100-300 m)
+    const far = near + 3 * (2.3 / dens) * 39.37 / (full ? 1 : 0.5);
+    scene.fog = new THREE.Fog(mid, near, far);
+  } else scene.fog = null;
+  scene.background = mid.clone().multiplyScalar(0.4);
+  // voile du ciel
+  const veilMat = veilMatOf();
+  veilMat.uniforms.fogCol.value.copy(fc); veilMat.uniforms.sunCol.value.copy(fs);
+  veilMat.uniforms.sunDir.value.copy(sun.position).sub(sun.target?.position || new THREE.Vector3()).normalize();
+  // voile leger : en jeu (T933, ciel d'Inferno Island, sky_fade 0,8) le ciel garde sa texture rouge sombre, a peine voilee
+  veilMat.uniforms.amount.value = 0.35 * Math.min(1, Math.max(0, v.sky_fade ?? 0));
+  // couleurs de l'image, relatives a l'eclairage d'origine de la piste
+  const dE = (v.exposure ?? 0) - (orig.exposure ?? 0), dS = (v.saturation ?? 0) - (orig.saturation ?? 0), dC = (v.contrast ?? 0) - (orig.contrast ?? 0);
+  const tv = v.tint || [1, 1, 1], to = orig.tint || [1, 1, 1];
+  const gain = tv.map((x, k) => Math.min(2, x / Math.max(0.05, to[k])));
+  // exposition : effet faible et borne (2^(dE/6) rendait l'image 4 fois plus claire : ciel d'Inferno Island -10 + preset
+  // Soir +2 ; les pistes du jeu vont de -10 a +4 pour un rendu comparable)
+  // 2026-11-29 (capture T933 : exposition +2 sur un eclairage a -10, et le jeu reste sombre) : l'exposition change peu le rendu
+  // « Ambiance fidèle » : sombre si l'eclairage de reference l'est (ciel d'Inferno Island, exposition -10 : piste sombre en jeu
+  // meme avec le preset Soir a +2) ; l'exposition reglee ne compte qu'un peu
+  const ex = Math.pow(2, dE / 40), exFull = Math.pow(2, ((orig.exposure ?? 0) + 0.3 * dE) / 20);
+  const bright = full ? Math.min(1.15, Math.max(0.6, exFull)) : Math.min(1.05, Math.max(0.9, ex));
+  ambFilter(gain, Math.max(0, 1 + dS / 30), Math.max(0.2, 1 + dC / 40), bright);
 }
+// Vue du depart (2026-11-29) : derriere la place du joueur sur la grille, a hauteur de kart, regard dans le sens de la
+// course : la meme image que la premiere en jeu, pour comparer l'ambiance
+$('vstartcam').onclick = () => {
+  const fin = Object.values(transitions).find(t => t.increment_lap);
+  const at = playerStart || startGrid[startGrid.length - 1] || (fin ? { pos: fin.position, yaw: fin.yaw || 0 } : null);
+  if (!at) { status('Pas de départ sur cette piste', 'err'); return; }
+  let dx = Math.cos(at.yaw || 0), dy = Math.sin(at.yaw || 0);
+  const ps = raceChain()[0]?.position?.points;               // sens de la course : celui de la 1re spline de position
+  if (ps?.length > 1) { const ex = ps[1][0] - ps[0][0], ey = ps[1][1] - ps[0][1], n = Math.hypot(ex, ey);
+    if (n > 1) { if ((ex * dx + ey * dy) / n < 0) { dx = -dx; dy = -dy; } } }
+  const [x, y, z] = at.pos;
+  camera.position.set(x - dx * 5 * 39.37, y - dy * 5 * 39.37, z + 2 * 39.37);
+  orbit.target.set(x + dx * 30 * 39.37, y + dy * 30 * 39.37, z + 0.5 * 39.37);
+  orbit.update();
+  // reperes de l'editeur (places, splines, poignees) caches jusqu'au prochain mouvement de camera : la vue ressemble au jeu
+  const hid = [root, markers, gizmo, startGroup, fallGroup, camGroup, gravGroup, secretGroup, respawnGroup, tpGroup, portalGroup,
+               flyGroup, measureGroup, lightGroup, baseMarks].filter(o => o && o.visible);
+  hid.forEach(o => o.visible = false);
+  const back = () => { hid.forEach(o => o.visible = true); hid.length = 0; };
+  orbit.addEventListener('start', back, { once: true });
+  renderer.domElement.addEventListener('wheel', back, { once: true });
+  renderer.domElement.addEventListener('pointerdown', back, { once: true });
+  status('Vue du départ : compare avec la première image en jeu (Affichage › Ambiance fidèle pour le rendu le plus proche)', 'ok');
+};
 async function loadAmbiancePreview() {
   loadSkyAndWeather();                                     // ciel et meteo de l'editeur (2026-11-20)
   try { const r = await api('/api/ambiance_info', { track }); const has = Object.keys(r.values).length;
-        previewAmbiance(has ? { ...r.original, ...r.values } : null, r.original); } catch (e) { /* apercu facultatif */ }
+        const o = r.original || {}; previewAmbiance(Object.keys(o).length ? { ...o, ...(has ? r.values : {}) } : null, o); } catch (e) { /* apercu facultatif */ }
 }
 $('dambiance').onclick = async () => {
   let r;
@@ -11304,7 +11686,9 @@ $('dambiance').onclick = async () => {
     <label style="display:flex;gap:8px;align-items:center;margin:0 0 4px"><b>Ciel</b>
       <select id="asky" style="flex:1;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:4px 6px">
         <option value="">${r.original_sky ? 'Celui de la piste (d\'origine)' : 'Aucun (le fond était un décor de la piste)'}</option>
-        ${r.skies.map(s => `<option value="${esc(s.key)}">Ciel de ${esc(s.label)}</option>`).join('')}</select></label>
+        ${r.sky_image ? `<option value="image">Ton image de ciel${r.sky_image.name ? ' (' + esc(r.sky_image.name) + ')' : ''}</option>` : ''}
+        ${r.skies.map(s => `<option value="${esc(s.key)}">Ciel de ${esc(s.label)}</option>`).join('')}</select>
+      <button id="askyimg" title="Fabrique un ciel neuf depuis une image (panorama 360° ou photo) et règle l'ambiance pour y ressembler">🖼 Depuis une image…</button></label>
     <div id="askywarn" style="font-size:12px;color:#ff8a5a;margin-bottom:8px" hidden>⚠ Cette piste n'a pas de ciel : son fond était un décor, retiré quand la map a été vidée.
       Sans ciel, le jeu laisse de grosses traînées à l'écran : choisis le ciel d'une autre piste.</div>
     <div style="font-size:11px;color:var(--muted);margin:-2px 0 8px">Le ciel d'une autre piste reprend aussi son éclairage (soleil, brouillard, reflets) ;
@@ -11312,8 +11696,10 @@ $('dambiance').onclick = async () => {
     <div style="display:flex;gap:8px;align-items:center;margin:0 0 2px"><b>Météo</b>
       <select id="awx" style="flex:1;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:4px 6px">
         <option value="">Aucune</option>${(r.weathers || []).map(w => `<option value="${esc(w.key)}">${esc(w.label)}</option>`).join('')}</select>
-      <select id="awxd" title="Nombre d'effets posés le long du parcours" style="background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:4px 6px">
-        <option value="low">Légère</option><option value="normal">Normale</option><option value="high">Forte</option></select></div>
+      </div>
+    <label style="display:grid;grid-template-columns:150px 1fr 64px;gap:8px;align-items:center;margin:2px 0" title="Nombre d'effets posés le long du parcours (100 % : comme les pistes du jeu)">
+      <span>Intensité de la météo</span><input type="range" id="awxd" min="25" max="300" step="25"><span id="awxdv" style="color:var(--muted);text-align:right"></span></label>
+    <div id="awxdwarn" style="font-size:11px;color:#ff8a5a;margin:0 0 4px" hidden>Beaucoup d'effets : à vérifier en jeu (mémoire, fluidité).</div>
     <div style="font-size:11px;color:var(--muted);margin:0 0 8px">Effets des pistes du jeu (pluie de Tiger Temple, neige de Blizzard Bluff, feuilles de Coco Park, lucioles de Mystery Caves…), posés le long du parcours enregistré à l'installation. À voir en jeu.</div>
     <div class="btns" style="display:flex;gap:6px;margin-bottom:10px"><button data-p="day">☀ Jour (origine)</button><button data-p="evening">🌇 Soir</button><button data-p="night">🌙 Nuit</button></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 16px">
@@ -11339,19 +11725,36 @@ $('dambiance').onclick = async () => {
   ov.querySelectorAll('[data-c]').forEach(i => i.oninput = () => { cur[i.dataset.c] = fromHex(i.value); preset = 'custom'; fill(); });
   ov.querySelector('#atoon').onchange = e => { cur.toon = e.target.checked ? 1 : 0; preset = 'custom'; fill(); };
   const skySel = ov.querySelector('#asky'), skyWarn = () => { ov.querySelector('#askywarn').hidden = !(!r.original_sky && r.stripped && !skySel.value); };
-  skySel.value = r.sky || ''; skySel.onchange = skyWarn; skyWarn();
+  skySel.value = r.sky || '';
+  // ciel choisi montre aussitot dans la vue (2026-11-29, demande utilisateur), avec l'eclairage de sa piste comme
+  // reference + le preset choisi ; « Annuler » remet le ciel enregistre
+  skySel.onchange = async () => {
+    skyWarn();
+    const want = skySel.value;
+    try {
+      const p = await api('/api/sky_preview', { track, sky: want });
+      if (skySel.value !== want || !ov.isConnected) return;
+      r.original = p.original; cur = { ...p.original, ...(r.presets[preset] || {}) };
+      fill(); await showSkyModels(p);
+    } catch (e) { status('Aperçu du ciel : ' + e.message, 'err'); }
+  };
+  skyWarn();
   const wxSel = ov.querySelector('#awx'), wxDen = ov.querySelector('#awxd');
-  wxSel.value = r.weather?.preset || ''; wxDen.value = r.weather?.density || 'normal';
-  wxDen.disabled = !wxSel.value; wxSel.onchange = () => { wxDen.disabled = !wxSel.value; };
+  // intensite en % (2026-11-29 : 25 a 300 % ; anciens reglages legere / normale / forte = 63 / 100 / 143 %)
+  const pctOf = d => typeof d === 'number' ? d : ({ low: 63, normal: 100, high: 143 }[d] || 100);
+  const wxPct = () => { $('awxdv').textContent = wxDen.value + ' %'; $('awxdwarn').hidden = !wxSel.value || +wxDen.value <= 200; };
+  wxSel.value = r.weather?.preset || ''; wxDen.value = pctOf(r.weather?.density ?? 100); wxPct();
+  wxDen.disabled = !wxSel.value; wxSel.onchange = () => { wxDen.disabled = !wxSel.value; wxPct(); }; wxDen.oninput = wxPct;
   ov.querySelector('#ano3').onclick = () => { ov.remove(); loadAmbiancePreview(); };
+  ov.querySelector('#askyimg').onclick = () => { ov.remove(); openSkyImage(); };
   ov.querySelector('#ayes3').onclick = async () => {
     // seules les valeurs differentes de l'origine sont enregistrees (rien = eclairage d'origine)
     const same = (a, b) => Array.isArray(a) ? a.every((x, i) => Math.abs(x - b[i]) < 0.004) : Math.abs(a - b) < 1e-6;
     // autre ciel = autre eclairage de reference (celui de la piste du ciel) : seuls les reglages du preset le modifient
-    const values = skySel.value !== (r.sky || '') ? { ...(r.presets[preset] || {}) }
-      : Object.fromEntries(Object.entries(cur).filter(([k, v]) => k in r.original && !same(v, r.original[k])));
-    const wx = wxSel.value, wxd = wxDen.value;
-    const wxChanged = wx !== (r.weather?.preset || '') || (wx && wxd !== (r.weather?.density || 'normal'));
+    // relatives a l'eclairage de reference du ciel choisi (r.original suit le choix du ciel)
+    const values = Object.fromEntries(Object.entries(cur).filter(([k, v]) => k in r.original && !same(v, r.original[k])));
+    const wx = wxSel.value, wxd = +wxDen.value;
+    const wxChanged = wx !== (r.weather?.preset || '') || (wx && wxd !== pctOf(r.weather?.density ?? 100));
     ov.remove();
     try {
       const res = await api('/api/set_ambiance', { track, preset, values, sky: skySel.value });
@@ -11362,6 +11765,85 @@ $('dambiance').onclick = async () => {
   };
   fill();
 };
+
+// ---- ciel depuis une image (essai 2026-11-29, copie ctr_tools_sky) : apres l'upload, l'editeur prepare tout seul deux
+// propositions reglees pour ressembler a l'image (server.sky_image_proposals) : « ciel du jeu » (le plus ressemblant) ou
+// « ton image comme ciel » (boite a ciel neuve) ; ambiance (couleurs, exposition, saturation, brouillard) et meteo dans les
+// deux. Reglages avances (type, rotation, horizon) replies : seulement pour le ciel fabrique ----
+function openSkyImage() {
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;background:#0009;z-index:10;display:flex;align-items:center;justify-content:center;padding:16px';
+  const field = 'background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:4px 6px';
+  const kinds = { day: 'jour', evening: 'couchant', night: 'nuit' };
+  ov.innerHTML = `<div class="card" style="max-width:860px;width:100%;max-height:calc(100vh - 32px);overflow:auto;background:var(--panel);border:1px solid var(--line)">
+    <div style="margin-bottom:6px"><b>🖼 Ciel depuis une image</b></div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Choisis une image de ciel : l'éditeur règle tout seul l'ambiance (couleurs, exposition,
+      saturation, brouillard) et la météo pour y ressembler, et te propose deux ciels. Tu choisis celui que tu préfères ; tout reste retouchable dans Ambiance.</div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+      <button id="siopen" class="primary">Choisir une image…</button><input id="sifile" type="file" accept="image/*" hidden>
+      <span id="siname" style="font-size:12px;color:var(--muted)">aucune image</span></div>
+    <div id="sicards" style="display:grid;grid-template-columns:1fr 1fr;gap:12px"></div>
+    <details id="siadv" style="margin-top:10px;font-size:12px"><summary style="cursor:pointer;color:var(--muted)">Réglages avancés (ton image comme ciel)</summary>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0">
+        <label style="display:flex;gap:6px;align-items:center">Type <select id="simode" style="${field}">
+          <option value="auto">Automatique</option><option value="panorama">Panorama 360°</option><option value="photo">Photo (enroulée)</option></select></label>
+        <label style="display:flex;gap:6px;align-items:center;flex:1">Tourner <input id="sirot" type="range" min="0" max="360" step="5" value="0" style="flex:1">
+          <span id="sirotv" style="width:40px;text-align:right;color:var(--muted)">0°</span></label></div>
+      <div id="sihzrow" style="display:flex;gap:6px;align-items:center" hidden>
+        <span title="Ligne de la photo posée sur l'horizon du jeu : le paysage en dessous passe sous l'horizon">Horizon de la photo</span>
+        <input id="sihz" type="range" min="5" max="100" step="1" value="100" style="flex:1"><span id="sihzv" style="width:80px;text-align:right;color:var(--muted)">auto</span></div>
+    </details>
+    <div class="btns" style="justify-content:flex-end;margin-top:10px"><button id="sino">Fermer</button></div></div>`;
+  document.body.appendChild(ov);
+  let image = null, name = '', seq = 0, horizon = null;              // horizon : null = detecte
+  const q = id => ov.querySelector('#' + id);
+  const card = (key, title, p, note) => `<div style="border:1px solid var(--line);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px">
+      <b>${title}</b><img src="${p.png}" style="width:100%;border-radius:6px;display:block">
+      <div style="font-size:12px;color:var(--muted)">${note}<br>Ambiance ${kinds[p.kind] || p.kind} · météo : ${esc(p.weather_label)}<br>
+        Atmosphère de base : ${esc(p.label)} · exposition ${p.values.exposure ?? '—'} · brouillard ${p.values.fog_density ?? '—'}</div>
+      <button data-choice="${key}" class="primary">Choisir</button></div>`;
+  const refresh = async () => {
+    if (!image) return;
+    const n = ++seq;
+    q('sicards').innerHTML = '<div style="grid-column:1 / 3;color:var(--muted);font-size:12px">Recherche des meilleurs réglages…</div>';
+    try {
+      const r = await api('/api/sky_image_proposals', { track, image, mode: q('simode').value, rotation: +q('sirot').value, horizon });
+      if (n !== seq) return;
+      q('sihzrow').hidden = r.mode !== 'photo';
+      if (r.horizon != null) { q('sihz').value = Math.round(r.horizon * 100); q('sihzv').textContent = Math.round(r.horizon * 100) + ' %' + (horizon == null ? ' (auto)' : ''); }
+      q('sicards').innerHTML = card('game', `Ciel de ${esc(r.game.label)}`, r.game, 'Le ciel du jeu le plus ressemblant, réglé pour ton image.')
+        + card('image', 'Ton image comme ciel', r.image, r.mode === 'panorama' ? 'Ton panorama posé tout autour de la piste.' : 'Ta photo enroulée tout autour de la piste (en miroir).');
+      q('sicards').querySelectorAll('[data-choice]').forEach(b => b.onclick = () => apply(b.dataset.choice, b));
+      if (q('simode').value === 'auto') q('siname').textContent = `${name} — reconnue comme ${r.mode === 'panorama' ? 'panorama 360°' : 'photo'}`;
+    } catch (e) { q('sicards').innerHTML = `<div style="grid-column:1 / 3;color:#ff8a5a">Erreur : ${esc(e.message)}</div>`; }
+  };
+  const apply = async (choice, btn) => {
+    q('sicards').querySelectorAll('[data-choice]').forEach(b => { b.disabled = true; });
+    btn.textContent = 'Application…';
+    try {
+      const r = await api('/api/sky_image', { track, image, name, choice, mode: q('simode').value, rotation: +q('sirot').value, horizon });
+      ov.remove();
+      status('Ciel — ' + r.report.join(' · ') + ' — réinstalle pour le voir en jeu', 'ok');
+      skyModel = ''; loadAmbiancePreview(); loadSkyAndWeather();        // ciel redessine (meme nom de modele qu'avant)
+    } catch (e) {
+      q('sicards').querySelectorAll('[data-choice]').forEach(b => { b.disabled = false; b.textContent = 'Choisir'; });
+      status('Erreur : ' + e.message, 'err');
+    }
+  };
+  q('siopen').onclick = () => q('sifile').click();
+  q('sifile').onchange = () => {
+    const f = q('sifile').files[0]; if (!f) return;
+    name = f.name; q('siname').textContent = name;
+    const rd = new FileReader();
+    rd.onload = () => { image = rd.result; horizon = null; refresh(); };
+    rd.readAsDataURL(f);
+  };
+  q('simode').onchange = refresh;
+  let rt = null, ht = null;
+  q('sirot').oninput = () => { q('sirotv').textContent = q('sirot').value + '°'; clearTimeout(rt); rt = setTimeout(refresh, 300); };
+  q('sihz').oninput = () => { horizon = +q('sihz').value / 100; q('sihzv').textContent = q('sihz').value + ' %'; clearTimeout(ht); ht = setTimeout(refresh, 300); };
+  q('sino').onclick = () => ov.remove();
+}
 // Chutes et reapparitions : d'apres le parcours ENREGISTRE ; enregistre aussitot (annulable), puis recharge.
 async function openFalls() {
   if (dirty && !(await ask('Le parcours a des modifications non enregistrées : le calcul porte sur la dernière version enregistrée. Continuer ?'))) return;
@@ -11772,10 +12254,7 @@ function showWhatsNew() {
   ov.querySelector('#wnok').onclick = () => ov.remove();
   try { localStorage.setItem(WHATSNEW_KEY, '1'); } catch (e) { /* stockage indisponible : reviendra au prochain lancement */ }
 }
-setTimeout(() => {
-  let seen = false; try { seen = localStorage.getItem(WHATSNEW_KEY) === '1'; } catch (e) { seen = true; }
-  if (!seen && !document.querySelector('.ovl, .overlay, [data-overlay], .card #askyes')) showWhatsNew();
-}, 2500);
+// (2026-11-29, demande utilisateur : plus d'ouverture automatique ; seulement par Aide › Nouveautés de l'interface)
 </script>
 </body>
 </html>

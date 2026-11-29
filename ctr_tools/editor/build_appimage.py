@@ -109,6 +109,8 @@ def main():
            '--add-data', f'{os.path.join(HERE, "vendor")}{sep}vendor',
            '--hidden-import', 'server', '--hidden-import', 'updater',
            '--hidden-import', 'dae_import', '--hidden-import', 'gltf_import',   # import COLLADA / glTF (2026-11-27)
+           '--hidden-import', 'sky_image',                                      # ciel depuis une image (2026-11-29)
+           '--hidden-import', 'secret_passage',                                 # passage secret (2026-11-28)
            '--collect-submodules', 'webview', '--hidden-import', 'webview.platforms.qt']
     for m in EXCLUDE:
         cmd += ['--exclude-module', m]

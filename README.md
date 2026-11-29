@@ -10,7 +10,32 @@ Import your own map (OBJ / COLLADA / glTF) or **build one from scratch in the ed
 
 ---
 
-## What's new in v0.8.5
+## What's new in v0.8.9
+
+### Secret passages
+- **Add › 💣 Secret passage**: a wall that slides away when a weapon hits it, then comes back, like the temple gate of Tiger Temple. Use the stone wall of the game or **any object of your scenery** (right-click › *Secret passage*), and choose the direction (down, up, left, right, forward, back) and the distance. Its collision moves with it, and the opening and closing sounds come along.
+
+### Boosters
+- **Pads follow the road**: on a banked turn or a bump, each booster pad gets its own shape, laid on the road surface instead of a flat plate half under the road. You see it bend live in the editor while you move, turn or resize it.
+- **+ Booster** is placed on the course in front of the camera, instead of the centre of the view (often far from the road).
+
+### Sky and weather
+- **Sky from an image**: *Ambiance › From an image…* — load a photo or a 360° panorama of a sky. The editor offers two ready-made settings: the closest sky of the game, or **your image as the sky**, each with matching ambiance (colours, exposure, saturation, fog) and weather.
+- **Volcanic ash rain**: new weather with grey ash falling from the sky and glowing red embers from Inferno Island along the road.
+- **Weather intensity in %**, from 25 to 300 %: more effects placed along the road for a denser rain, snow, leaves, fireflies or ash. A warning appears above 200 %.
+- **Skies with several layers** (Inferno Island, Oxide Station, Hyper Spaceway…: sky + stars, planets or auroras) are written and installed in full.
+- **Closer preview of the ambiance**: fog, sky veil, exposure, saturation, contrast and tint are shown in the 3D view; *Faithful ambiance* stays dark when the chosen sky comes from a night track. The sky changes as soon as you pick it in *Ambiance*, before *Apply*.
+- **Start view (as in game)** in *View › Sky and ambiance*: the camera behind your place on the starting grid, at kart height, to compare with the first image in game.
+
+### Test in game
+- **shadPS4 is found and launched more reliably**: with the Qt launcher, the editor uses the shadPS4 version selected in the launcher. If a launch does not start the game, other ways of launching are tried, and the one that works is remembered for next time.
+
+### In the editor
+- **AI lanes seen from above**: brighter picture and a larger window. The top view used to redraw the course after it is generated is larger too.
+- The *New interface* window no longer opens by itself (it is still in *Help*).
+- glTF import: meshes attached to a skeleton are placed correctly.
+
+## What was new in v0.8.5
 
 ### New look
 - **"Race night" theme**: night blue panels, Wumpa orange highlights and a narrow racing font across the whole editor.
@@ -415,6 +440,31 @@ Third-party: [three.js](https://threejs.org) (MIT, `ctr_tools/editor/vendor/thre
 Importe ta map (OBJ / COLLADA / glTF) ou **construis-la de zéro dans l'éditeur**, transforme-la en course jouable en quelques clics et ajoute-la au jeu comme **nouvelle piste** ou à la place d'une piste existante : IA, caisses, boosters, réapparitions, mini-carte, images de menu, ta propre musique, lumières et même téléporteurs.
 
 Ce dossier contient l'éditeur seul. **CTR Track Installer**, l'appli à part pour les joueurs, n'en fait pas partie.
+
+### Nouveautés de la v0.8.9
+
+#### Passages secrets
+- **Ajouter › 💣 Passage secret** : un mur qui s'écarte quand une arme le touche, puis revient, comme la porte du temple de Tiger Temple. Prends le mur de pierre du jeu ou **n'importe quel objet de ton décor** (clic droit › *Passage secret*), et choisis la direction (bas, haut, gauche, droite, avant, arrière) et la distance. Sa collision bouge avec lui, et les sons d'ouverture et de fermeture sont fournis.
+
+#### Boosters
+- **Plaques collées à la route** : dans un virage relevé ou sur une bosse, chaque plaque de booster prend sa propre forme, posée sur la route au lieu d'une plaque plate à moitié dessous. Tu la vois se plier en direct dans l'éditeur pendant que tu la déplaces, la tournes ou l'agrandis.
+- **+ Booster** se pose sur le parcours devant la caméra, au lieu du centre de la vue (souvent loin de la route).
+
+#### Ciel et météo
+- **Ciel depuis une image** : *Ambiance › Depuis une image…* — charge une photo ou un panorama 360° d'un ciel. L'éditeur propose deux réglages tout prêts : le ciel du jeu le plus proche, ou **ton image comme ciel**, chacun avec l'ambiance (couleurs, exposition, saturation, brouillard) et la météo qui vont avec.
+- **Pluie de cendres volcaniques** : nouvelle météo, des cendres grises qui tombent du ciel et des braises rouges lumineuses d'Inferno Island le long de la route.
+- **Intensité de la météo en %**, de 25 à 300 % : plus d'effets posés le long de la route pour une pluie, une neige, des feuilles, des lucioles ou des cendres plus denses. Un avertissement s'affiche au-dessus de 200 %.
+- **Ciels à plusieurs couches** (Inferno Island, Oxide Station, Hyper Spaceway… : ciel + étoiles, planètes ou aurores) écrits et installés en entier.
+- **Aperçu de l'ambiance plus proche du jeu** : brouillard, voile du ciel, exposition, saturation, contraste et teinte s'affichent dans la vue 3D ; *Ambiance fidèle* reste sombre quand le ciel choisi vient d'une piste de nuit. Le ciel change dès que tu le choisis dans *Ambiance*, avant *Appliquer*.
+- **Vue du départ (comme en jeu)** dans *Affichage › Ciel et ambiance* : la caméra derrière ta place sur la grille de départ, à hauteur de kart, pour comparer avec la première image en jeu.
+
+#### Tester en jeu
+- **shadPS4 trouvé et lancé plus sûrement** : avec le lanceur Qt, l'éditeur prend la version de shadPS4 choisie dans le lanceur. Si un lancement ne démarre pas le jeu, d'autres façons de lancer sont essayées, et celle qui marche est retenue pour la fois suivante.
+
+#### Dans l'éditeur
+- **Voies IA vues du dessus** : image plus claire et fenêtre plus grande. La vue de dessus pour redessiner le parcours après sa génération est plus grande aussi.
+- La fenêtre *Nouvelle interface* ne s'ouvre plus toute seule (elle reste dans *Aide*).
+- Import glTF : les maillages attachés à un squelette sont bien placés.
 
 ### Nouveautés de la v0.8.5
 

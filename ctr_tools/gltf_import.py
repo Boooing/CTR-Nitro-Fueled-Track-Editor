@@ -208,8 +208,51 @@ class Gltf:
         S[:3, :3] = np.diag(n.get('scale', (1, 1, 1)))
         return T @ R @ S
 
-    def instances(self):
-        """[(nom, indice du maillage, matrice monde 4x4)] de la scene."""
+    def world_matrices(self):
+        """{indice de noeud: matrice monde 4x4} de tous les noeuds de la scene."""
+        nodes = self._list('nodes')
+        kids = {c for n in nodes for c in n.get('children') or []}
+        out = {}
+
+        def walk(i, M, depth=0):
+            if depth > 64 or i >= len(nodes) or i in out:
+                return
+            out[i] = M @ self.node_matrix(nodes[i])
+            for c in nodes[i].get('children') or []:
+                walk(c, out[i], depth + 1)
+        for r in range(len(nodes)):
+            if r not in kids:
+                walk(r, np.eye(4))
+        return out
+
+    def skeleton(self):
+        """Squelettes (skins) du fichier -> [{'node', 'name', 'parent' (indice dans la liste ou -1), 'pos' (3,) monde,
+        position de liaison)}] commune a tous les skins, et {indice de skin: [indice dans cette liste par joint]}."""
+        nodes = self._list('nodes')
+        W = self.world_matrices()
+        parent_of = {c: i for i, n in enumerate(nodes) for c in n.get('children') or []}
+        joints, where, per_skin = [], {}, {}
+        for si, sk in enumerate(self._list('skins')):
+            ibm = self.accessor(sk['inverseBindMatrices']).reshape(-1, 4, 4).transpose(0, 2, 1) \
+                if 'inverseBindMatrices' in sk else None
+            ids = []
+            for k, ni in enumerate(sk.get('joints') or []):
+                if ni not in where:
+                    if ibm is not None and k < len(ibm) and abs(np.linalg.det(ibm[k][:3, :3])) > 1e-20:
+                        pos = np.linalg.inv(ibm[k])[:3, 3]
+                    else:
+                        pos = W.get(ni, np.eye(4))[:3, 3]
+                    where[ni] = len(joints)
+                    joints.append({'node': ni, 'name': nodes[ni].get('name') or f'os{ni}', 'parent': parent_of.get(ni, -1),
+                                   'pos': np.asarray(pos, np.float64)})
+                ids.append(where[ni])
+            per_skin[si] = ids
+        for j in joints:                                      # parent : noeud -> indice dans la liste (ou -1)
+            j['parent'] = where.get(j['parent'], -1)
+        return joints, per_skin
+
+    def instances(self, with_skin=False):
+        """[(nom, indice du maillage, matrice monde 4x4)] de la scene (+ indice de skin du noeud ou None)."""
         nodes = self._list('nodes')
         scenes = self._list('scenes')
         if scenes:
@@ -226,15 +269,17 @@ class Gltf:
             W = M @ self.node_matrix(n)
             if n.get('mesh') is not None:
                 mesh = self._list('meshes')[n['mesh']]
-                out.append((n.get('name') or mesh.get('name') or f'objet{i}', n['mesh'], W))
+                item = (n.get('name') or mesh.get('name') or f'objet{i}', n['mesh'], W)
+                out.append(item + (n.get('skin'),) if with_skin else item)
             for c in n.get('children') or []:
                 walk(c, W, depth + 1)
         for r in roots:
             walk(r, np.eye(4))
         return out
 
-    def primitives(self, mi):
-        """[(indice de materiau | None, positions, normales | None, {jeu: uv}, triangles (m, 3))] d'un maillage."""
+    def primitives(self, mi, with_skin=False):
+        """[(indice de materiau | None, positions, normales | None, {jeu: uv}, triangles (m, 3))] d'un maillage
+        (+ (os (n, 4), poids (n, 4)) ou None, avec with_skin : JOINTS_0 / WEIGHTS_0, os = indices dans le skin)."""
         out = []
         for p in self._list('meshes')[mi].get('primitives') or []:
             if any(e in UNSUPPORTED for e in (p.get('extensions') or {})):
@@ -260,16 +305,36 @@ class Gltf:
                 tris = np.stack([np.full(len(k), idx[0]), idx[k], idx[k + 1]], 1) if len(idx) >= 3 else np.zeros((0, 3), np.int64)
             tris = tris[(tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])]
             if len(tris):
-                out.append((p.get('material'), pos, nrm, uvs, tris))
+                item = (p.get('material'), pos, nrm, uvs, tris)
+                if with_skin:
+                    skin = None
+                    if 'JOINTS_0' in at and 'WEIGHTS_0' in at:
+                        J = np.rint(self.accessor(at['JOINTS_0'])).astype(np.int64)[:, :4]
+                        Wt = self.accessor(at['WEIGHTS_0'])[:, :4]
+                        if 'JOINTS_1' in at and 'WEIGHTS_1' in at:        # 8 os : on garde les 4 plus forts
+                            J = np.c_[J, np.rint(self.accessor(at['JOINTS_1'])).astype(np.int64)[:, :4]]
+                            Wt = np.c_[Wt, self.accessor(at['WEIGHTS_1'])[:, :4]]
+                            o = np.argsort(-Wt, 1)[:, :4]
+                            J, Wt = np.take_along_axis(J, o, 1), np.take_along_axis(Wt, o, 1)
+                        skin = (J, Wt)
+                    item = item + (skin,)
+                out.append(item)
         return out
 
 
-def _gltf_parts(path):
+def _gltf_parts(path, skin_out=None):
     """Morceaux du fichier : ([(objet, materiau, positions (n, 3), normales | None, uv | None, triangles (m, 3) sur ces
     n sommets)], {nom de materiau: {'texture', 'color', 'alpha'}}). Positions dans le repere du fichier (Y en haut,
     metres), noeuds appliques ; seulement les sommets servis par les faces ; V des UV retourne (glTF : origine en haut a
-    gauche, OBJ : en bas a gauche)."""
+    gauche, OBJ : en bas a gauche).
+    skin_out (dict, optionnel) recoit le squelette du fichier : 'joints' = [{'name', 'parent', 'pos'}] (repere du
+    fichier) et 'parts' = par morceau, (os (n, 4) indices dans 'joints', poids (n, 4)) ou None si le morceau n'est pas
+    attache a un squelette."""
     g = Gltf(path)
+    if skin_out is not None:
+        joints, per_skin = g.skeleton()
+        skin_out['joints'] = [{'name': j['name'], 'parent': j['parent'], 'pos': j['pos'].tolist()} for j in joints]
+        skin_out['parts'] = []
     parts, mats, mat_name = [], {}, {}
 
     def name_of(mi):
@@ -282,11 +347,14 @@ def _gltf_parts(path):
                 name, k = f'{base}_{k}', k + 1
             mats[name], mat_name[mi] = info, name
         return mat_name[mi]
-    for oname, mi, M in g.instances():
+    for oname, mi, M, si in g.instances(with_skin=True):
         oname = re.sub(r'\s+', '_', oname.strip()) or 'objet'
         Nm = np.linalg.inv(M[:3, :3]).T if abs(np.linalg.det(M[:3, :3])) > 1e-20 else M[:3, :3]
         flip = np.linalg.det(M[:3, :3]) < 0                  # echelle negative : faces retournees
-        for mat, pos, nrm, uvs, tris in g.primitives(mi):
+        if si is not None and skin_out is not None:
+            M = np.eye(4)                                     # maillage attache : glTF ignore la matrice du noeud
+            Nm, flip = np.eye(3), False
+        for mat, pos, nrm, uvs, tris, skin in g.primitives(mi, with_skin=True):
             mname = name_of(mat)
             uv = uvs.get(mats[mname].get('texcoord', 0), uvs.get(0))
             P = pos @ M[:3, :3].T + M[:3, 3]
@@ -304,6 +372,15 @@ def _gltf_parts(path):
             if uv is not None:
                 UV = np.stack([uv[used, 0], 1.0 - uv[used, 1]], 1)
             parts.append((oname, mname, P[used], N, UV, T))
+            if skin_out is not None:
+                ids = per_skin.get(si) if si is not None else None
+                if skin is not None and ids:
+                    J, Wt = skin
+                    ids = np.asarray(ids, np.int64)
+                    Jg = ids[np.clip(J[used], 0, len(ids) - 1)]
+                    skin_out['parts'].append((Jg, Wt[used]))
+                else:
+                    skin_out['parts'].append(None)
     for info in mats.values():
         info.pop('texcoord', None)
     return parts, mats
