@@ -33,6 +33,9 @@ Import your own map (OBJ / COLLADA / glTF) or **build one from scratch in the ed
 - **Drop to ground** (G) only uses the ground: the object no longer lands on top of a rock, a tree or another object.
 - Kart of the tour at the right size.
 
+### Game stuck on the race lobby (fixed)
+- After a *Test in game* whose game was still running when the editor closed, the game could jump to the race lobby at every start, in the menus and when coming back from online, even after *Restore original game*. The editor now repairs this when it starts (and before every installation and restore): the original title screen is put back, including in the `update2.pak` backup. Just opening this version once is enough.
+
 ## What was new in v0.8.9
 
 ### Secret passages
@@ -486,6 +489,9 @@ Ce dossier contient l'éditeur seul. **CTR Track Installer**, l'appli à part po
 #### Dans l'éditeur
 - **Poser au sol** (G) ne se sert que du sol : l'objet ne se pose plus sur un rocher, un arbre ou un autre objet.
 - Kart de la visite à la bonne taille.
+
+#### Jeu bloqué sur l'écran de course (corrigé)
+- Après un *Tester en jeu* dont le jeu tournait encore à la fermeture de l'éditeur, le jeu pouvait sauter vers l'écran de course à chaque lancement, dans les menus et au retour du jeu en ligne, même après *Retour au jeu d'origine*. L'éditeur répare maintenant cela à son démarrage (et avant chaque installation et retour au jeu d'origine) : l'écran titre d'origine est remis, y compris dans la sauvegarde d'`update2.pak`. Il suffit d'ouvrir cette version une fois.
 
 ### Nouveautés de la v0.8.9
 

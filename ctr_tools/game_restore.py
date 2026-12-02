@@ -109,6 +109,10 @@ def restore_game(archives, progress=None):
     # 0. ecran titre de « Tester en jeu » encore en place (essai jamais remis) : la sauvegarde de TOC d'update2, s'il y en
     # a une, ne suffit pas toujours (les ajouts vont dans update3, update2 peut ne pas en avoir)
     import quick_test
+    rep = quick_test.repair_backup(archives)                # sauvegarde d'update2 prise pendant un essai : corrigee avant
+    if rep:
+        report += rep
+        _close_archives()
     if quick_test.PATCH_MARK in pak_tool.read_latest(archives, quick_test.MANAGER, original=False)[0]:
         quick_test.uninstall(archives)
         report.append('écran titre d\'origine remis')
@@ -157,6 +161,18 @@ def restore_game(archives, progress=None):
     reg = os.path.join(archives, REGISTRY)
     if os.path.exists(reg):
         os.remove(reg)
+    # 4. ecran titre de « Tester en jeu » revenu avec une sauvegarde d'update2 prise pendant un essai jamais remis
+    # (signalement GitHub du 2026-12-02 : le jeu sautait toujours vers la course apres le retour au jeu d'origine) :
+    # l'original par-dessus, sans nouvelle sauvegarde
+    _close_archives()
+    if quick_test.is_patched(archives):
+        pak_tool._append_replace(os.path.join(archives, 'update2.pak'), {quick_test.MANAGER: quick_test.original_manager(archives)})
+        _close_archives()
+        report.append('écran titre d\'origine remis (la sauvegarde d\'update2 contenait celui d\'un essai)'
+                      if not quick_test.is_patched(archives) else 'NON RESTAURÉ — écran titre de « Tester en jeu » toujours en place')
+    for p in (quick_test._saved_manager(archives), quick_test._test_backup(archives)):
+        if os.path.exists(p):
+            os.remove(p)
     report += [f'NON RESTAURÉ — {p}' for p in plan['problems']]
     _close_archives()
     step(1.0, 'terminé')

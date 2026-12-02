@@ -235,6 +235,77 @@ def uninstall(archives):
     return ['écran titre d\'origine'] + set_intro_videos(archives, False)
 
 
+def is_patched(archives):
+    """Ecran titre de « Tester en jeu » en place dans le jeu (celui que le jeu lit) ?"""
+    try:
+        return PATCH_MARK in pak_tool.read_latest(archives, MANAGER, original=False)[0]
+    except (KeyError, OSError):
+        return False
+
+
+def repair_backup(archives):
+    """Sauvegarde d'update2 (pak_tool.install) prise pendant un essai jamais remis : son en-tete d'« origine » pointe
+    l'ecran titre de l'essai, et chaque installation ou « Retour au jeu d'origine » repartait de la -> jeu bloque sur la
+    course (signalement GitHub du 2026-12-02). Correction : ecran titre d'origine ajoute en fin d'update2, entree de la
+    sauvegarde dirigee dessus, taille d'origine allongee d'autant (la copie reste apres une remise a l'origine).
+    -> lignes du rapport."""
+    import json
+    u2 = os.path.join(archives, 'update2.pak')
+    view = pak_tool.original_archive(u2)
+    if view is None:
+        return []
+    arc, idx, lock = view
+    e = idx.get(MANAGER.lower())
+    if e is None:
+        return []
+    with lock:
+        if PATCH_MARK not in arc.read(e):
+            return []
+    orig = original_manager(archives)
+    real = pak_tool.real(u2)
+    bk, tocp = pak_tool.backup_path(u2), pak_tool.toc_backup_path(u2)
+    info = json.load(open(bk))
+    head = bytearray(open(tocp, 'rb').read())
+    toc = 0x38 + len(arc.entries) * 4 + e.index * 16
+    if toc + 16 > len(head):
+        raise ValueError('sauvegarde d\'update2 inattendue')
+    sector = arc.sector
+    pak_tool.invalidate_cache(u2)
+    hit = pak_tool._orig_cache.pop(real, None)
+    if hit:
+        hit[1].f.close()
+    with open(real, 'r+b') as f:
+        f.seek(0, os.SEEK_END)
+        pos = f.tell()
+        pos += -pos % sector
+        f.write(b'\0' * (pos - f.tell()))
+        f.write(orig)
+        f.write(b'\0' * (-f.tell() % sector))
+        end = f.tell()
+    struct.pack_into('<IIII', head, toc, pos & 0xFFFFFFFF, ((pos >> 32) & 0xFF) | (e.ordinal << 8), len(orig),
+                     (pak_tool.TYPE_NONE << 28) | 0x0FFFFFFF)
+    open(tocp, 'wb').write(head)
+    info['original_size'] = end
+    with open(bk, 'w') as f:
+        json.dump(info, f, indent=1)
+    pak_tool.invalidate_cache(u2)
+    return ['sauvegarde d\'update2 corrigée (elle gardait l\'écran titre d\'un essai)']
+
+
+def clear_leftover(archives):
+    """Essai jamais remis (editeur ou application fermes pendant la course, plantage : la remise a la fermeture de
+    shadPS4 n'a pas eu lieu) : le jeu sautait a chaque lancement, dans le menu et au retour du jeu en ligne vers l'ecran
+    de course unique (signalement GitHub du 2026-12-02, v0.8.9). Remis au demarrage de l'editeur, avant une installation
+    (sinon la sauvegarde d'update2 gardait l'ecran modifie et « Retour au jeu d'origine » le remettait) et pendant le
+    retour au jeu d'origine. Rien tant que shadPS4 tourne (essai en cours). -> lignes du rapport."""
+    if emulator_running():
+        return []
+    rep = repair_backup(archives)
+    if is_patched(archives):
+        rep.append('essai précédent jamais remis : ' + ', '.join(uninstall(archives)))
+    return rep
+
+
 # --- shadPS4 : lancement, validation automatique du choix du personnage, retour au jeu normal ---------------------
 CROSS_KEY = 0x4E                  # « n » : croix au clavier dans la configuration par defaut de shadPS4 (repli)
 EMU_IMAGE = {'shadps4.exe'}       # noms d'exe de l'emulateur suivis (celui lance est ajoute)

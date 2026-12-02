@@ -10445,7 +10445,29 @@ def rare_models(track, n=15):
     short = lambda m: re.split(r'[\\/]', m)[-1].rsplit('.', 1)[0]
     return [(short(k), c) for k, c in rare[:n]], sum(1 for _, c in use.items() if c <= 2)
 
+def clear_test_leftover(lock=True):
+    """Ecran titre d'un « Tester en jeu » jamais remis : remis (quick_test.clear_leftover). lock=False : appelant deja
+    sous WRITE_LOCK (operations d'ecriture). -> lignes du rapport."""
+    if not ARCHIVES:
+        return []
+    if lock:
+        with WRITE_LOCK:
+            return clear_test_leftover(False)
+    try:
+        _release_archives()
+        rep = quick_test.clear_leftover(ARCHIVES)
+        if rep:
+            clear_caches()
+            print('[tester en jeu]', *rep, flush=True)
+        return rep
+    except Exception:  # noqa: BLE001 - ne doit pas empecher l'editeur de demarrer / d'installer
+        traceback.print_exc()
+        return []
+
+
 def install_track(track):
+    # avant toute sauvegarde d'update2 : un ecran titre d'essai encore en place y serait garde comme « original »
+    leftover = clear_test_leftover(lock=False)
     refresh_blank_track(track)                       # piste faite avec un ancien modele de map vide : archive refaite
     progress.step('vérification de la course', 0.0)
     try:
@@ -10492,6 +10514,7 @@ def install_track(track):
         done.append(os.path.basename(arc))
         files.update(os.path.basename(k) for k in reps)
     _set_installed(track, True, per_archive)
+    kept = leftover + kept
     if video:
         files.add(video)
     try:                                                # enregistrements des fantomes (dossier ghosts du jeu)
@@ -12371,6 +12394,7 @@ def update_apply():
 def serve(port=8765, host='127.0.0.1'):
     """Serveur pret (pas encore demarre) : httpd.serve_forever() dans un fil, httpd.shutdown() pour arreter."""
     ThreadingHTTPServer.request_queue_size = 128      # le client charge des dizaines de modeles a la fois
+    clear_test_leftover()                             # essai « Tester en jeu » jamais remis (application fermee pendant la course)
     return ThreadingHTTPServer((host, port), Handler)
 
 
