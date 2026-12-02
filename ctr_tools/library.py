@@ -174,6 +174,46 @@ def find_pak(archives, logical, prefer=()):
     return res
 
 
+CUSTOM_SEG = re.compile(r'^t9\d\d_custom_map$', re.I)
+_resolve_memo = {}
+
+
+def resolve(archives, logical, pak=None):
+    """(chemin logique, archive) d'un modele de la bibliotheque, ou None. Un modele range dans le dossier d'une
+    piste creee (models/Levels/Octane/T907_Custom_Map/T111_Woodbridge01.igz : copie faite par l'editeur) n'existe
+    que chez celui qui a cree cette piste : on prend alors le meme modele du jeu (T111_Crash_Cove/...), trouve par
+    son nom de fichier, la piste dont le code commence le nom d'abord (2026-12-02 : pack d'un utilisateur
+    impossible a importer, KeyError sur le modele de sa piste T907)."""
+    custom = any(CUSTOM_SEG.match(s) for s in logical.split('/'))
+    if not custom:
+        p = find_pak(archives, logical, (pak,) if pak else ())
+        if p:
+            return logical, p
+    key = (archives, logical.lower())
+    hit = _resolve_memo.get(key)
+    if hit and hit[0] == pak_tool.epoch:
+        return hit[1]
+    base = '/' + os.path.basename(logical).lower()
+    code = base[1:].split('_')[0]
+    paks = [p for p in track_paks(archives) if not CUSTOM_SEG.match(p[:-4])]
+    paks.sort(key=lambda p: not p.startswith(code + '_'))
+    res = None
+    for p in paks:
+        path = os.path.join(archives, p)
+        if not pak_tool.exists(path):
+            continue
+        view = pak_tool.original_archive(path)
+        idx = view[1] if view else pak_tool.cached_archive(path)[1]
+        for k, e in idx.items():
+            if k.endswith(base) and k.startswith('models/') and not any(CUSTOM_SEG.match(s) for s in k.split('/')):
+                res = (e.logical_name, p)
+                break
+        if res:
+            break
+    _resolve_memo[key] = (pak_tool.epoch, res)
+    return res
+
+
 def _find_pak(archives, logical, prefer=()):
     for pak in list(prefer) + track_paks(archives):
         p = os.path.join(archives, pak)

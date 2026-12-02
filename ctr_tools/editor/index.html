@@ -174,6 +174,26 @@
   #tourhud { position:fixed; left:calc(var(--side) + 12px); right:calc(var(--details) + 12px); bottom:calc(var(--bot,30px) + 12px); z-index:6; background:#000c; border:1px solid var(--line);
              border-radius:10px; padding:8px 12px; display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; font-size:12.5px; }
   #tourhud[hidden] { display:none; }
+  #drivehud { position:fixed; left:calc(var(--side) + 12px); right:calc(var(--details) + 12px); top:calc(var(--top,44px) + 56px); bottom:calc(var(--bot,30px) + 12px);
+              z-index:6; pointer-events:none; font-family:var(--num); color:#fff; text-shadow:0 2px 4px #000c; }
+  #drivehud[hidden] { display:none; }
+  #drivehud .dv-top { position:absolute; left:0; top:0; display:flex; flex-direction:column; gap:4px; }
+  #drivehud .dv-lap { display:flex; gap:14px; align-items:baseline; font-size:26px; font-weight:800; }
+  #drivehud .dv-lap #dvlap { color:#ffb020; }
+  #drivehud .dv-laps { font-size:14px; line-height:1.35; opacity:.9; white-space:pre; }
+  #drivehud .dv-center { position:absolute; left:0; right:0; top:28%; text-align:center; font-size:96px; font-weight:900; color:#ffb020; }
+  #drivehud .dv-msg { position:absolute; left:0; right:0; top:48%; text-align:center; font-size:30px; font-weight:800; transition:opacity .4s; }
+  #drivehud .dv-bottom { position:absolute; right:0; bottom:104px; width:260px; display:flex; flex-direction:column; gap:8px; }
+  #drivehud .dv-gauge { position:relative; height:14px; border-radius:7px; background:#000a; border:1px solid #fff5; overflow:hidden; }
+  #drivehud #dvgauge { height:100%; width:0; background:#3aa0ff; }
+  #drivehud .dv-avail { position:absolute; top:0; bottom:0; width:2px; background:#fff; }
+  #drivehud .dv-speed { position:relative; height:10px; border-radius:5px; background:#000a; border:1px solid #fff5; overflow:hidden; }
+  #drivehud #dvspeed { position:absolute; left:0; top:0; bottom:0; width:0; background:#fff; }
+  #drivehud #dvboost { position:absolute; top:0; bottom:0; width:0; background:#ff7a1a; }
+  #drivehud .dv-bar { position:absolute; left:0; right:0; bottom:0; pointer-events:auto; background:#000c; border:1px solid var(--line); border-radius:10px;
+              padding:8px 12px; display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; font-size:12.5px; font-family:inherit; text-shadow:none; }
+  #drivehud .dv-bar label { display:flex; gap:4px; align-items:center; color:var(--muted); }
+  #drivehud .dv-bar .tkeys { flex-basis:100%; color:var(--muted); font-size:11px; }
   #tourhud .tinfo { font-family:var(--num); color:var(--text); }
   #tourhud input[type=range] { flex:1 1 220px; min-width:140px; }
   #tourhud label { display:flex; gap:4px; align-items:center; white-space:nowrap; color:var(--muted); }
@@ -512,6 +532,7 @@
  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
  <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM4 4l16 16"/></symbol>
  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M3 7h12v10H3zM15 10.5l6-3v9l-6-3"/></symbol>
+ <symbol id="i-kart" viewBox="0 0 24 24"><path d="M4 15h16l-2-5h-5l-2-3H8l-1 3H5zM7 18.5a1.5 1.5 0 1 0 0-.01M17 18.5a1.5 1.5 0 1 0 0-.01"/></symbol>
  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.5L20 16M20 20v-4h-4"/></symbol>
  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l4 4v14H5zM8 3v6h7V3M8 21v-7h9v7"/></symbol>
  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></symbol>
@@ -601,7 +622,7 @@
     <button id="gentrack" title="Crée la vraie map depuis la base (route, relief, peinture, eau, décor semé), quand tu le souhaites : ≈ 1 à 3 min (quelques secondes si seul le décor a changé). Point orange : la base a changé depuis la dernière génération."><span class="ic" style="width:auto">⚙</span>Générer<span class="lbl2">&nbsp;la piste</span></button>
     <button id="check" title="Contrôles avant installation (départ, sens, IA, caisses, boosters, fichiers)"><svg class="ic"><use href="#i-check"/></svg>Vérifier</button>
     <button id="install" class="go" title="Copie ce qui est enregistré dans les archives du jeu (ferme shadPS4 avant)"><svg class="ic"><use href="#i-install"/></svg>Installer<span class="lbl2">&nbsp;dans le jeu</span></button>
-    <button id="testgame" class="go" title="Installe la piste, lance shadPS4 sans intro ni menu, valide le choix du personnage et démarre une course sur ta piste (jeu normal remis à la fermeture de shadPS4)"><svg class="ic"><use href="#i-play"/></svg>Tester<span class="lbl2">&nbsp;en jeu</span></button>
+    <button id="testgame" class="go" title="Essaie ta piste : dans le jeu (installe, lance shadPS4 et démarre une course ; jeu normal remis à la fermeture) ou directement dans l'éditeur (conduite du kart)"><svg class="ic"><use href="#i-play"/></svg>Tester</button>
   </div>
   <div id="more" hidden>
     <button id="morebtn" class="iconbtn" title="Plus d'options">⋯</button>
@@ -638,6 +659,23 @@
   <div class="pstep"></div><div class="pbar"><div class="pfill"></div></div></div>
 <div id="menuPage" hidden></div>
 <div id="hubPage" hidden></div>
+<div id="drivehud" hidden>
+  <div class="dv-top"><div class="dv-lap"><span id="dvlap">Tour 1/3</span><span id="dvtime">0:00.00</span></div><div class="dv-laps" id="dvlaps"></div></div>
+  <div class="dv-center" id="dvbig"></div>
+  <div class="dv-msg" id="dvmsg"></div>
+  <div class="dv-bottom">
+    <div class="dv-gauge"><div id="dvgauge"></div><div class="dv-avail" id="dvavail"></div></div>
+    <div class="dv-speed"><div id="dvspeed"></div><div id="dvboost"></div></div>
+  </div>
+  <div class="dv-bar">
+    <b>🏎 Essayer la piste</b>
+    <label title="Style de conduite du jeu (réglages du jeu)">Style <select id="dvstyle"></select></label>
+    <label title="Nombre de tours">Tours <select id="dvlapsn"><option>1</option><option selected>3</option><option>5</option></select></label>
+    <button id="dvrestart" title="Recommencer la course (Entrée)">↺ Recommencer</button>
+    <button id="dvstop" title="Quitter (Échap)">✕ Quitter</button>
+    <div class="tkeys">↑ / Z : accélérer · ↓ / S : freiner · ← → / Q D : tourner · Espace : sauter (garder + tourner : déraper) · Maj : turbo pendant le dérapage, quand la jauge est jaune à rouge · R : réapparaître · Manette : croix / R2 accélérer, carré / L2 freiner, R1 sauter / déraper, L1 turbo</div>
+  </div>
+</div>
 <div id="tourhud" hidden>
   <b>🎥 Visite virtuelle</b>
   <button id="tplay" class="iconbtn" title="Lecture / pause (Espace)">⏸</button>
@@ -771,6 +809,7 @@
   <button id="measurebtn" class="rb" title="Mesure (M) : clique deux points dans la vue 3D pour connaître la distance, la différence de hauteur et la pente"><svg class="ic"><use href="#i-ruler"/></svg><span>Mesure</span><kbd>M</kbd></button>
   <div class="rsep"></div>
   <button id="tour" class="rb" title="La caméra parcourt la ligne de course à hauteur de kart, pour repérer les problèmes avant d'installer"><svg class="ic"><use href="#i-cam"/></svg><span>Visite</span></button>
+  <button id="drivebtn" class="rb" title="Conduis un kart sur la piste, au clavier ou à la manette, avec les réglages de conduite du jeu (vitesse, dérapage, turbos, boosters, chutes), tours et chrono"><svg class="ic"><use href="#i-kart"/></svg><span>Essayer</span></button>
   <button id="refresh3d" class="rb" title="Relit la piste et le décor enregistrés (modèles, textures, collision), sans recharger la page ; la caméra ne bouge pas"><svg class="ic"><use href="#i-refresh"/></svg><span>Actualiser</span></button>
  </div>
  <div class="tabs" id="pickbar" title="Ce qu'un clic dans la vue 3D peut sélectionner">
@@ -794,6 +833,7 @@
     <div data-only="race">
     <label title="Boîtes rouges : un kart qui y entre réapparaît. Clique une zone pour la déplacer (W), la redimensionner (R) ou la supprimer (Suppr)">
      <input type="checkbox" id="fzvis" checked> Voir les zones de chute <span id="fzcount" class="cnt"></span></label>
+    <button id="fzadd" style="margin:2px 0 4px" title="Ajoute une zone de chute au centre de la vue ; à l'enregistrement elle est rattachée aux points de réapparition qui la précèdent sur le parcours">+ Zone de chute</button>
     <label title="Disques turquoise (flèche = sens du kart à la réapparition) ; en jaune : ceux de la zone de chute sélectionnée">
      <input type="checkbox" id="rpvis" checked> Voir les points de réapparition <span id="rpcount" class="cnt"></span></label>
    </div>
@@ -854,6 +894,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { initCreator, PAD_ACTIONS, loadPadMap, savePadMap, padDefaults, listPads, padDevice, setPadDevice, padValue,
          padLabel } from '/creator.js';
+import { ARCH, STYLES, KART, readInput, createKart } from '/drive.js';
 
 const $ = id => document.getElementById(id);
 // l'editeur n'utilise pas le glisser-deposer : sans ca, tirer un curseur (range) pouvait lancer le glisser du texte
@@ -1808,6 +1849,16 @@ function deleteFallZone(i) {
   fallZones[i].deleted = true; select(null); renderFallMarkers(); markDirty(); pushHistory();
   status(`Zone ${fallZones[i].name} supprimée (enregistre pour l'appliquer)`);
 }
+// zone ajoutee a la main (2026-12-02) : rattachee a l'enregistrement aux points de reapparition qui la precedent
+function addFallZoneAtView() {
+  setContext('race');
+  const t = orbit.target, gz = groundZ(t.x, t.y, t.z) ?? t.z;
+  fallZones.push({ name: null, new: true, pos: [Math.round(t.x), Math.round(t.y), Math.round(gz - 5 * 39.37)],
+                   dims: [30, 30, 20].map(v => Math.round(v * 39.37)), yaw: 0, points: [], enabled: true });
+  $('fzvis').checked = true;
+  renderFallMarkers(); selectFallZone(fallZones.length - 1); markDirty(); pushHistory();
+  status('Zone de chute ajoutée au centre de la vue : place-la (W), règle sa taille (R), puis Enregistrer — elle sera rattachée aux points de réapparition qui la précèdent', 'ok');
+}
 function renderFallSelection(valuesOnly) {
   const box = $('sel'), z = fallZones[selected.index];
   if (!z) return;
@@ -1820,9 +1871,12 @@ function renderFallSelection(valuesOnly) {
     return;
   }
   const row = (f, label, vals, conv) => insRow(label, vals.map((v, k) => `<input data-fz="${f}:${k}" type="number" value="${conv(v)}">`).join(''));
-  box.innerHTML = insHead('Zone de chute', `<span style="color:var(--muted);font-size:11px">${esc(z.name)}</span>`)
-    + `<div class="inssub">Un kart qui entre dans cette boîte réapparaît à l'un de ces points :
-      ${z.points.map(esc).join(', ') || '—'}. Si un raccourci passe dedans, réduis-la ou supprime-la.</div>`
+  box.innerHTML = insHead('Zone de chute', `<span style="color:var(--muted);font-size:11px">${esc(z.name || 'nouvelle zone')}</span>`)
+    + (z.new ? `<div class="inssub">Un kart qui entre dans cette boîte réapparaîtra au point de réapparition le plus proche avant elle sur le parcours
+      (rattachement fait à l'enregistrement). Place-la sous le vide ou le trou, pas sur la route.</div>`
+      : `<div class="inssub">Un kart qui entre dans cette boîte réapparaît à l'un de ces points :
+      ${z.points.map(esc).join(', ') || '—'}. Si un raccourci passe dedans, réduis-la ou supprime-la.
+      Déplacée, elle est rattachée de nouveau aux points qui la précèdent.</div>`)
     + insBlock('Position', insXYZ + row('pos', 'Centre (po)', z.pos, v => v.toFixed(0)) + row('dims', 'Taille (m)', z.dims, m) + row('yaw', 'Cap (°)', [z.yaw || 0], v => Math.round(v * 180 / Math.PI)))
     + insBlock('Outil', '<div class="grid3"><button data-g="translate">Déplacer<kbd>W</kbd></button><button data-g="rotate">Tourner<kbd>E</kbd></button><button data-g="scale">Taille<kbd>R</kbd></button></div>')
     + insBlock('Actions', '<div class="grid2"><button id="fzfocus">Centrer la vue</button><button id="fzdel" class="danger">Supprimer<kbd>Suppr</kbd></button></div>');
@@ -1836,6 +1890,7 @@ function renderFallSelection(valuesOnly) {
   $('fzfocus').onclick = () => focusOn(z.pos);
   $('fzdel').onclick = () => deleteFallZone(selected.index);
 }
+$('fzadd').onclick = () => addFallZoneAtView();
 $('fzvis').onchange = () => { if (!$('fzvis').checked && selected?.kind === 'fallZone') select(null); renderFallMarkers(); };
 // ---- zones camera (2026-11-12) : sur une paroi roulable (sol « Driving wall ») a plus de 90 deg ou a l'envers, la
 // camera du kart se perdait. Boite ou le kart passe en camera « tunnel » (entite TunnelCam de Sewer Speedway copiee
@@ -5469,11 +5524,28 @@ function dropSamples(m, box) {
   const c = box.getCenter(new THREE.Vector3()), hx = (box.max.x - box.min.x) * 0.3, hy = (box.max.y - box.min.y) * 0.3;
   return { wall: false, pts: [[0, 0], [hx, hy], [-hx, hy], [hx, -hy], [-hx, -hy]].map(([dx, dy]) => new THREE.Vector3(c.x + dx, c.y + dy, box.min.z)) };
 }
+// sol pour « Poser au sol » (2026-12-02, demande : « ne doit pas prendre en compte s'il y a un autre objet, uniquement
+// le sol ») : objet du decor qui fait le terrain = nom de sol / route, ou grand et plat (sol d'une map importee)
+const GROUND_NAME = /ground|terrain|clay|floor|road|route|sol_|_sol|bridge/i;
+function isTerrainMesh(m, box) {
+  if (GROUND_NAME.test(m.userData.obj?.model || '') || GROUND_NAME.test(m.userData.obj?.name || '')) return true;
+  box.setFromObject(m);
+  const w = box.max.x - box.min.x, l = box.max.y - box.min.y, h = box.max.z - box.min.z;
+  return Math.min(w, l) >= 40 * 39.37 && h <= 0.3 * Math.max(w, l);
+}
 function dropDecorOnGround(list = dMulti) {
   if (!list.length) return;
-  const moving = new Set(list), others = decorGroup.children.filter(m => m.visible && !moving.has(m));
-  const targets = [colMesh, ...others].filter(Boolean), rc = new THREE.Raycaster(), down = new THREE.Vector3(0, 0, -1);
   const box = new THREE.Box3();
+  // le sol seul : la collision (sol gris) et les objets-terrain. Un autre objet (rocher, arbre, caisse...) ne porte pas :
+  // sa surface visible n'est pas visee, et sa collision (dans le sol gris) est ecartee la ou elle double sa surface
+  // objets montres, y compris ceux dessines en lot (instances : l'objet lui-meme est cache, voir instRestore)
+  const inst = new Set(instHidden);
+  const moving = new Set(list), shown = decorGroup.children.filter(m => (m.visible || inst.has(m)) && !moving.has(m) && !m.userData.deleted);
+  const terrain = [], props = [];
+  for (const m of shown) (isTerrainMesh(m, box) ? terrain : props).push(m);
+  const targets = [colMesh, ...terrain].filter(Boolean), rc = new THREE.Raycaster(), down = new THREE.Vector3(0, 0, -1);
+  const PROP_SKIN = 60, upZ = new THREE.Vector3(), bases = new Map();
+  const baseOf = o => { if (!bases.has(o)) bases.set(o, new THREE.Box3().setFromObject(o).min.z); return bases.get(o); };                                      // collision simplifiee : jusqu'a ~40 po de la surface visible
   let n = 0;
   for (const m of list) {
     m.updateMatrixWorld(true); box.setFromObject(m);
@@ -5483,7 +5555,12 @@ function dropDecorOnGround(list = dMulti) {
     const ds = [];
     for (const p of pts) {
       rc.set(new THREE.Vector3(p.x, p.y, box.max.z + 4000), down);
-      const hs = rc.intersectObjects(targets, false).filter(x => !moving.has(x.object)).map(x => x.point.z);
+      // dessus des autres objets seulement (faces vers le haut) : le dessous d'un rocher pose au ras du sol n'efface pas le sol
+      // (et pas pres de sa propre base : pied d'un arbre, herbe au ras du sol -> c'est le sol dessous qui compte)
+      const ph = rc.intersectObjects(props, false).filter(x => x.face && upZ.copy(x.face.normal).transformDirection(x.object.matrixWorld).z > 0.2
+          && x.point.z - baseOf(x.object) > PROP_SKIN).map(x => x.point.z);
+      const hs = rc.intersectObjects(targets, false).filter(x => !moving.has(x.object)).map(x => x.point.z)
+        .filter(z => !ph.some(o => Math.abs(o - z) < PROP_SKIN));
       if (!hs.length) continue;
       const under = hs.filter(z => z <= zMid);                // surface la plus haute sous la mi-hauteur
       const g = under.length ? Math.max(...under) : Math.min(...hs.filter(z => z > zMid));   // sinon : enterre, il remonte
@@ -8499,7 +8576,7 @@ async function animSave(msg) {
   try {
     animItems = (await api('/api/animated_save', { track, items: animItems })).items;
     renderAnimated(); renderAnimList();
-    status((msg || 'Objets animés enregistrés') + ' — installe la piste (ou « Tester en jeu ») pour les voir bouger en jeu', 'ok');
+    status((msg || 'Objets animés enregistrés') + ' — installe la piste (ou « Tester » dans le jeu) pour les voir bouger en jeu', 'ok');
   } catch (e) { status('Erreur : ' + e.message, 'err'); }
 }
 async function animFocus(i) {
@@ -9197,6 +9274,8 @@ function makeTourKart() {
   root.userData.wheels = wheels; root.visible = false; scene.add(root);
   creator?.kartModel?.().then(k => {
     if (!k) return;
+    // modele 1:1 = 5,5 m de long : en course le kart tient dans la sphere de collision du jeu (rayon 60 po) -> x0,6
+    k.scale.setScalar(TOUR_KART); k.userData.wheels.forEach(w => { w.r *= TOUR_KART; });
     root.remove(g); root.add(k); root.userData.wheels = k.userData.wheels;
   });
   return root;
@@ -9271,6 +9350,7 @@ function tourPathOrNull() { try { return tourPath(); } catch { return null; } }
 function stopTour() {
   if (!tour) return;
   const t = tour; tour = null;
+  if (t.drive) driveCleanup(t.drive);
   for (const [o, v] of t.vis) o.visible = v;
   if (tourKart) tourKart.visible = false;
   camera.fov = t.fov; camera.updateProjectionMatrix();
@@ -9385,6 +9465,7 @@ function tourKartTick(dt, dd, p, g, hole) {
   camera.lookAt(look);
 }
 function tourTick(t) {
+  if (tour.drive) { if (!tour.drive.sim) driveTick(t); return; }        // sim : essais automatiques (__drivetest)
   const dt = tour.t == null ? 0 : Math.min(0.1, (t - tour.t) / 1000); tour.t = t;
   const L = tour.path.length;
   if (tour.playing) tour.d += dt * TOUR_SPEED * tour.speed;
@@ -9460,6 +9541,219 @@ $('vsand').onchange = () => { try { localStorage.setItem('ctr_vsand', $('vsand')
 setTimeout(applySand, 0);                                 // apres la creation de l'onglet Creation (plus bas)
 addEventListener('click', () => { $('dispmenu').hidden = true; });
 $('tstop').onclick = stopTour;
+// ---- Essayer la piste (2026-11-30, demande : « importer la physique et conduite d'un kart pour essayer une track ») ---
+// Kart conduit sur la collision (grille de la visite) avec les reglages de conduite du jeu (drive.js). Reprend la
+// visite (decor, kart, ciel, meteo) ; tours comptes sur la ligne de course, chrono, reapparition apres une chute.
+const DRIVE_HZ = 120, driveKeys = new Set();
+let driveStyle = 'IntermediateA', driveLaps = 3;
+try { driveStyle = localStorage.getItem('ctr_drive_style') || driveStyle; driveLaps = +(localStorage.getItem('ctr_drive_laps') || 3); } catch (e) { /* defaut */ }
+$('dvstyle').innerHTML = STYLES.map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
+$('dvstyle').value = ARCH[driveStyle] ? driveStyle : 'IntermediateA'; $('dvlapsn').value = String(driveLaps);
+function driveStartPose() {                               // derriere sa place sur la grille, dans le sens de la course
+  const fin = Object.values(transitions).find(t => t.increment_lap);
+  const at = playerStart || startGrid[startGrid.length - 1] || (fin ? { pos: fin.position, yaw: fin.yaw || 0 } : null);
+  if (!at) return null;
+  let yaw = at.yaw || 0;
+  const ps = raceChain()[0]?.position?.points;
+  if (ps?.length > 1) { const ex = ps[1][0] - ps[0][0], ey = ps[1][1] - ps[0][1];
+    if (Math.hypot(ex, ey) > 1 && ex * Math.cos(yaw) + ey * Math.sin(yaw) < 0) yaw += Math.PI; }
+  return { pos: [...at.pos], yaw };
+}
+function driveCtx() {
+  return {
+    ground: (x, y, z) => tourGround(x, y, z),
+    grid: () => tourGrid ? { P: tourGrid.P, cells: tourGrid.cells, CELL: TG_CELL } : null,
+    boosts: () => boosts,
+    fallZones: () => fallZones.filter(z => !z.deleted),
+  };
+}
+function driveProgress(D, x, y, z) {                      // distance sur la ligne de course (recherche locale, sinon globale)
+  const { pts, s } = tour.path, n = pts.length;
+  let best = -1, bd = Infinity;
+  const test = i => { const p = pts[i], d = (p.x - x) ** 2 + (p.y - y) ** 2 + ((p.z - z) * 0.5) ** 2; if (d < bd) { bd = d; best = i; } };
+  if (D.pi != null) for (let k = -60; k <= 60; k++) test(((D.pi + k) % n + n) % n);
+  if (best < 0 || bd > 1500 ** 2) for (let i = 0; i < n; i++) test(i);
+  D.pi = best;
+  return { d: s[best], dist: Math.sqrt(bd) };
+}
+function drivePathPose(d) {
+  const a = tourAt(d - 60), b = tourAt(d + 60), p = tourAt(d);
+  return { pos: [p.x, p.y, (tourGround(p.x, p.y, p.z + 200) ?? p.z) + 5], yaw: Math.atan2(b.y - a.y, b.x - a.x) };
+}
+function driveFx() {                                      // flammes du turbo et etincelles du derapage, accrochees au kart
+  const grp = new THREE.Group();
+  const flame = new THREE.MeshBasicMaterial({ color: 0xff8a1a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+  // sortie des deux pots d'echappement du kart (modele 1:1 : bouche a x -107, y +-35, z 68, tube incline de 26° vers le haut) ;
+  // cone pose par sa base sur la bouche : il s'allonge vers l'arriere sans rentrer dans le pot
+  const core = new THREE.MeshBasicMaterial({ color: 0xfff0a0, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+  const cone = (r, l) => new THREE.ConeGeometry(r, l, 12).translate(0, l / 2, 0);
+  const flames = [-35, 35].map(y => {
+    const m = new THREE.Mesh(cone(7, 46), flame); m.add(new THREE.Mesh(cone(3.5, 26), core));
+    m.rotation.set(0, 26 * Math.PI / 180, Math.PI / 2); m.position.set(-106, y, 68); grp.add(m); return m;
+  });
+  const spark = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  const sparks = [-40, 40].map(y => { const m = new THREE.Mesh(new THREE.SphereGeometry(9, 10, 8), spark); m.position.set(-60, y, 8); grp.add(m); return m; });
+  grp.scale.setScalar(TOUR_KART);                         // places sur le modele 1:1, reduit comme le kart
+  return { grp, flames, sparks, flame, spark };
+}
+async function startDrive() {
+  if (tour) return;
+  const pose = driveStartPose();
+  if (!pose) { status('Pas de départ sur cette piste : crée d\'abord le parcours (« Créer le parcours depuis la route… »).', 'err'); return; }
+  await startTour();
+  if (!tour) return;
+  tour.playing = false;
+  $('tourhud').hidden = true;
+  tourGridBuild();
+  if (!tourGrid) { stopTour(); status('Pas de sol à conduire : génère la piste d\'abord', 'err'); return; }
+  $('tkart').checked = true; tourVisibility();
+  const fx = driveFx(); tourKart.add(fx.grp);
+  tour.drive = { pose, fx, kart: null, t0: null, phase: 'count', ct: 0, lap: 0, lapT: [], lapStart: 0,
+                 raceT: 0, pi: null, lastD: 0, maxD: 0, safeD: null, fellT: 0, cyaw: pose.yaw, cz: null, fov: 60, msgT: 0, hud: 0,
+                 gasAt: null, done: false, best: null };
+  driveRestart();
+  $('drivehud').hidden = false; $('help').hidden = true;
+  status('Essai de la piste : ↑ accélérer, Espace sauter / déraper, Maj turbo — Échap pour quitter');
+}
+function driveRestart() {
+  const D = tour?.drive; if (!D) return;
+  D.kart = createKart(driveCtx(), D.pose, $('dvstyle').value);
+  Object.assign(D, { phase: 'count', ct: 0, lapT: [], lapStart: 0, raceT: 0, pi: null, fellT: 0, cyaw: D.pose.yaw, cz: null, gasAt: null, done: false });
+  const pr = driveProgress(D, D.pose.pos[0], D.pose.pos[1], D.pose.pos[2]);
+  // la grille est derriere la ligne : le 1er passage de la ligne commence le tour 1
+  D.lap = pr.d > tour.path.length * 0.5 ? 0 : 1; D.lastD = pr.d; D.maxD = D.lap ? pr.d : 0; D.safeD = pr.d;
+  $('dvlaps').textContent = ''; driveMsg('');
+}
+function driveMsg(text, color) { const el = $('dvmsg'); el.textContent = text; el.style.color = color || '#fff'; el.style.opacity = text ? 1 : 0; if (tour?.drive) tour.drive.msgT = 1.4; }
+const fmtT = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+function driveTick(t) {
+  // temps reel (jusqu'a 0,25 s par image, physique en petits pas) : meme vitesse de jeu sur un PC lent
+  const D = tour.drive, dt = tour.t == null ? 0 : Math.min(0.25, (t - tour.t) / 1000); tour.t = t;
+  const K = D.kart, s = K.s, L = tour.path.length, inp = readInput(driveKeys);
+  // depart : 3, 2, 1, partez ; accelerer juste avant « partez » (0,4 s) donne un turbo de depart
+  if (D.phase === 'count') {
+    D.ct += dt;
+    if (inp.gas && D.gasAt == null) D.gasAt = D.ct;
+    if (!inp.gas) D.gasAt = null;
+    const left = 3 - D.ct;
+    $('dvbig').textContent = left > 0 ? String(Math.ceil(left)) : '';
+    if (left <= 0) {
+      D.phase = 'race'; $('dvbig').textContent = 'PARTEZ !'; setTimeout(() => { if (tour?.drive === D && D.phase === 'race') $('dvbig').textContent = ''; }, 700);
+      if (D.gasAt != null && D.gasAt >= 2.6) K.addBoost(KART.start);
+    }
+  } else if (!D.done) D.raceT += dt;
+  // physique a pas fixe
+  const n = Math.max(1, Math.ceil(dt * DRIVE_HZ));
+  if (D.phase === 'fall') {
+    D.fellT += dt;
+    if (D.fellT >= KART.respawnDelay) { K.respawn(drivePathPose(D.safeD)); D.phase = 'race'; D.pi = null; driveMsg(''); }
+  } else for (let i = 0; i < n; i++) K.step(dt / n, inp, D.phase === 'race');
+  if (s.fell && D.phase === 'race') { D.phase = 'fall'; D.fellT = 0; driveMsg('Chute !', '#ff6a4a'); }
+  s.events.length = 0;
+  // tours : passage de la ligne d'arrivee dans le sens de la course, apres avoir fait plus de la moitie du tour
+  const pr = driveProgress(D, s.x, s.y, s.z);
+  if (pr.dist < 900) {
+    const back = D.lastD - pr.d;
+    if (back > L * 0.5) {                                  // ligne franchie (fin -> debut)
+      if (D.lap === 0) { D.lap = 1; D.lapStart = D.raceT; D.maxD = 0; }
+      else if (D.maxD > L * 0.6) {
+        const lt = D.raceT - D.lapStart; D.lapT.push(lt); D.lapStart = D.raceT; D.maxD = 0;
+        const best = Math.min(...D.lapT); D.best = best;
+        if (D.lapT.length >= +$('dvlapsn').value && !D.done) { D.done = true; $('dvbig').textContent = 'ARRIVÉE'; driveMsg(`Temps total ${fmtT(D.raceT)} · meilleur tour ${fmtT(best)}`, '#ffb020'); }
+        else driveMsg(lt <= best ? `Meilleur tour ${fmtT(lt)}` : `Tour ${fmtT(lt)}`, lt <= best ? '#3ee08a' : '#fff');
+        D.lap++;
+      }
+    } else if (pr.d - D.lastD > L * 0.5) { /* marche arriere sur la ligne : rien */ }
+    else D.maxD = Math.max(D.maxD, pr.d);
+    D.lastD = pr.d;
+    if (!s.air && D.phase === 'race') D.safeD = pr.d;
+  }
+  if ((D.msgT -= dt) <= 0 && $('dvmsg').style.opacity !== '0') $('dvmsg').style.opacity = 0;
+  // kart affiche
+  tourKart.position.set(s.x, s.y, s.z);
+  tourKart.rotation.set(s.roll, -s.pitch, s.yaw + s.bodyYaw, 'ZYX');
+  for (const w of tourKart.userData.wheels || []) { w.spin.rotation.y += s.v * dt / Math.max(5, w.r); if (w.front) w.pivot.rotation.z = s.steerVis; }
+  const boostF = Math.min(1, s.boostAdd / 600);
+  D.fx.flames.forEach(m => { m.visible = boostF > 0.02; m.scale.set(1, 0.5 + boostF + Math.random() * 0.3, 1); });
+  const A = K.arch;
+  const sparkOn = !!s.drift && !s.air;
+  D.fx.sparks.forEach((m, i) => { m.visible = sparkOn && (s.drift.dir > 0 ? i === 0 : i === 1); m.scale.setScalar(0.6 + Math.random() * 0.6); });
+  D.fx.spark.color.set(s.gauge < A.drift.avail ? 0x9fd0ff : s.gauge < 0.85 ? 0xffd020 : s.gauge < 1 ? 0xff7a1a : 0xff2a1a);
+  if (!tour.drag) { tour.yaw *= 1 - Math.min(1, dt * 2); tour.pitch *= 1 - Math.min(1, dt * 2); }   // regard qui revient
+  // camera de poursuite (CKartCameraSettings : derriere le kart, suit son cap avec retard ; champ plus large en turbo)
+  const C = KART.cam;
+  D.cyaw += wrapAngle(s.yaw - D.cyaw) * Math.min(1, dt * 5);
+  // hauteur suivie : pendant un saut (Espace), la route sous le kart et pas le kart -> la camera ne saute pas avec lui ;
+  // envol sur une bosse ou un tremplin : la camera suit le kart
+  const kz = s.hopping ? (tourGround(s.x, s.y, s.z + 20) ?? D.kz ?? s.z) : s.z; D.kz = kz;
+  const cyaw = D.cyaw + tour.yaw, head = new THREE.Vector3(s.x, s.y, kz + C.look);
+  const want = new THREE.Vector3(s.x - Math.cos(cyaw) * C.back, s.y - Math.sin(cyaw) * C.back, kz + C.up - tour.pitch * 200);
+  D.cz = D.cz == null ? want.z : D.cz + (want.z - D.cz) * Math.min(1, dt * 6);
+  want.z = Math.max(want.z - 40, D.cz);
+  const dir = want.clone().sub(head), len = dir.length(); dir.normalize();
+  for (let q = 40; q < len; q += 20) {                    // mur entre le kart et la camera : camera rapprochee
+    const p = head.clone().addScaledVector(dir, q), gz = tourGround(p.x, p.y, p.z);
+    if (gz != null && gz > p.z) { want.copy(head).addScaledVector(dir, Math.max(40, q - 20)); break; }
+  }
+  const gc = tourGround(want.x, want.y, want.z);
+  if (gc != null && want.z < gc + 30) want.z = gc + 30;
+  camera.position.copy(want);
+  const hf = (boostF > 0.05 ? C.hfovBoost : C.hfov) * Math.PI / 180;           // champ horizontal du jeu -> vertical de la vue
+  const vf = Math.min(C.vfovMax, 2 * Math.atan(Math.tan(hf / 2) / Math.max(0.3, camera.aspect)) * 180 / Math.PI);
+  D.fov += (vf - D.fov) * Math.min(1, dt * 4);
+  if (Math.abs(camera.fov - D.fov) > 0.05) { camera.fov = D.fov; camera.updateProjectionMatrix(); }
+  camera.lookAt(new THREE.Vector3(s.x + Math.cos(D.cyaw) * C.ahead, s.y + Math.sin(D.cyaw) * C.ahead, kz + C.look));
+  // affichage
+  if (t - D.hud > 60) {
+    D.hud = t;
+    const nl = +$('dvlapsn').value;
+    $('dvlap').textContent = D.lap === 0 ? 'Départ' : `Tour ${Math.min(D.lap, nl)}/${nl}`;
+    $('dvtime').textContent = fmtT(D.phase === 'count' ? 0 : D.raceT);
+    $('dvlaps').textContent = D.lapT.map((x, i) => `Tour ${i + 1}  ${fmtT(x)}${x === D.best ? '  ★' : ''}`).join('\n');
+    $('dvgauge').style.width = (s.drift ? s.gauge * 100 : 0) + '%';
+    $('dvgauge').style.background = s.gauge < A.drift.avail ? '#3aa0ff' : s.gauge < 0.85 ? '#ffd020' : s.gauge < 1 ? '#ff7a1a' : '#ff2a1a';
+    $('dvavail').style.left = A.drift.avail * 100 + '%';
+    const vb = A.vboost;
+    $('dvspeed').style.width = Math.max(0, Math.min(1, s.v / vb)) * 100 + '%';
+    $('dvboost').style.left = Math.min(1, A.vmax / vb) * 100 + '%';
+    $('dvboost').style.width = Math.max(0, Math.min(1, (s.v - A.vmax) / vb)) * 100 + '%';
+  }
+}
+function driveCleanup(D) {
+  tourKart?.remove(D.fx.grp);
+  D.fx.grp.traverse(o => { o.geometry?.dispose?.(); });
+  $('drivehud').hidden = true; driveKeys.clear();
+  if (tourKart) tourKart.rotation.set(0, 0, 0, 'ZYX');
+}
+$('drivebtn').onclick = async () => {
+  if (crOpening) { closeCreator(); try { await crOpening; } catch (e) { /* ouverture ratee */ } }
+  if (!inCreation()) startDrive();
+};
+$('dvstop').onclick = () => stopTour();
+$('dvrestart').onclick = e => { e.currentTarget.blur(); driveRestart(); };
+$('dvstyle').onchange = e => { try { localStorage.setItem('ctr_drive_style', e.target.value); } catch (x) {} e.target.blur(); driveRestart(); };
+$('dvlapsn').onchange = e => { try { localStorage.setItem('ctr_drive_laps', e.target.value); } catch (x) {} e.target.blur(); };
+addEventListener('keydown', e => {                         // conduite : avant les touches de la visite et de l'editeur
+  if (!tour?.drive) return;
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.key !== 'Escape') return;
+  if (e.key === 'Escape') stopTour();
+  else if (e.code === 'KeyR' && !e.repeat) { const D = tour.drive; if (D.phase === 'race') { D.phase = 'fall'; D.fellT = KART.respawnDelay * 0.6; } }
+  else if (e.key === 'Enter' && !e.repeat) driveRestart();
+  else { clearTimeout(driveUp.get(e.code)); driveUp.delete(e.code); driveKeys.add(e.code); }
+  e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+// saut et turbo : un relachement de moins de 150 ms est ignore (2026-11-30, « le kart refait des sauts si je reste appuye
+// sur Espace et que je tourne ») : beaucoup de claviers ne lisent pas ↑ + ← + Espace ensemble et envoient alors Espace
+// relache / appuye en rafale -> sauts en serie et derapage coupe
+const DRIVE_HOLD = new Set(['Space', 'KeyK', 'ShiftLeft', 'ShiftRight', 'KeyJ']), driveUp = new Map();
+addEventListener('keyup', e => {
+  if (DRIVE_HOLD.has(e.code) && tour?.drive) {
+    clearTimeout(driveUp.get(e.code));
+    driveUp.set(e.code, setTimeout(() => { driveKeys.delete(e.code); driveUp.delete(e.code); }, 150));
+  } else driveKeys.delete(e.code);
+}, true);
+window.__drivetest = { keys: driveKeys, tick: t => driveTick(t), sim: on => { if (tour?.drive) tour.drive.sim = on; }, pathAt: d => tourAt(d), state: () => tour?.drive && { ...tour.drive.kart.s, events: undefined, boosts: tour.drive.kart.s.boosts.length, lap: tour.drive.lap, lapT: tour.drive.lapT, raceT: tour.drive.raceT, phase: tour.drive.phase, camZ: camera.position.z, d: tour.drive.lastD, L: tour.path.length } };
+addEventListener('blur', () => driveKeys.clear());
 $('tplay').onclick = () => { tour.playing = !tour.playing; $('tplay').textContent = tour.playing ? '⏸' : '▶'; };
 $('tspeed').onchange = e => { if (tour) tour.speed = +e.target.value; e.target.blur(); };
 $('tpos').addEventListener('pointerdown', () => { if (tour) tour.scrub = true; });
@@ -9777,14 +10071,14 @@ const HUBS = {
         off: () => !creator?.hasBase, todo: () => baseNotGenerated(), state: () => !creator?.hasBase ? 'Piste sans base : rien à générer' : baseNotGenerated() ? 'La base a changé depuis la dernière génération' : '' },
       { n: 3, t: 'Vérifier', d: 'Contrôles avant installation : départ, sens, IA, caisses, fichiers, mémoire.', run: hubClick('check'), off: () => baseNotGenerated() || !!creator?.active, state: () => baseNotGenerated() ? 'Génère d\'abord la piste (étape 2)' : creator?.active ? 'Choisis d\'abord un outil d\'Édition (la base est en cours)' : '' },
       { n: 4, t: 'Installer dans le jeu', d: 'Copie la piste dans les archives du jeu (ferme shadPS4 avant).', run: hubClick('install'), off: () => baseNotGenerated() || !!creator?.active, state: () => baseNotGenerated() ? 'Génère d\'abord la piste (étape 2)' : creator?.active ? 'Choisis d\'abord un outil d\'Édition (la base est en cours)' : '' },
-      { n: 5, t: 'Tester en jeu', d: 'Installe, lance shadPS4 et démarre directement une course sur ta piste.', run: hubClick('testgame'), off: () => baseNotGenerated() || !!creator?.active, state: () => baseNotGenerated() ? 'Génère d\'abord la piste (étape 2)' : creator?.active ? 'Choisis d\'abord un outil d\'Édition (la base est en cours)' : '' }]],
+      { n: 5, t: 'Tester', d: 'Dans le jeu (installe, lance shadPS4 et démarre une course) ou directement dans l\'éditeur en conduisant le kart.', run: hubClick('testgame'), off: () => baseNotGenerated() || !!creator?.active, state: () => baseNotGenerated() ? 'Génère d\'abord la piste (étape 2)' : creator?.active ? 'Choisis d\'abord un outil d\'Édition (la base est en cours)' : '' }]],
      ['Partager', [
       { i: '📦', t: 'Exporter des maps (.zip)', d: 'Pack à donner à d\'autres utilisateurs de l\'éditeur.', run: hubClick('packexp') },
       { i: '🖥', t: 'Exporter pour le PC (OCTR)', d: 'Mod prêt pour le lanceur du portage PC.', run: () => openOctrExport() },
       { i: '📥', t: 'Importer un pack de maps (.zip)', d: 'Récupère les maps d\'un pack reçu.', run: hubClick('packimp') }]],
      ['Réglages du jeu', [
       { i: '📁', t: 'Dossier des archives du jeu', d: 'Où se trouve le jeu sur ce PC.', run: hubClick('archdir') },
-      { i: '🎮', t: 'Exécutable de shadPS4', d: 'Programme lancé par « Tester en jeu ».', run: () => testInGame(true) },
+      { i: '🎮', t: 'Exécutable de shadPS4', d: 'Programme lancé par « Tester » (dans le jeu).', run: () => testInGame(true) },
       { i: '↩', t: 'Restaurer les archives du jeu', d: 'Remet cette piste, ou tout le jeu, comme à l\'origine.', run: hubClick('uninstall') }]]] },
 };
 function renderHub() {
@@ -9949,7 +10243,7 @@ creator = initCreator({ THREE, TransformControls, scene, camera, orbit, view, re
       } catch (e) { falls = ' · ⚠ chutes dans l\'eau non créées (' + e.message + ') : lance « Chutes et réapparitions »'; }
     }
     status(`Piste générée et enregistrée : ${r.report.join(' · ')} · ${cleared ? cleared + ' · ' : ''}${msg.replace(/ — vérifie.*$/, '')}${items}${zonesGone}${falls}${lookMsg}. ` +
-           (items ? 'Ensuite : chutes, mini-carte, puis « ▶ Tester en jeu ».' : 'Ensuite : caisses, chutes, mini-carte, puis « ▶ Tester en jeu ».'), 'ok');
+           (items ? 'Ensuite : chutes, mini-carte, puis « ▶ Tester ».' : 'Ensuite : caisses, chutes, mini-carte, puis « ▶ Tester ».'), 'ok');
   } });
 // ---- pipeline (2026-11-21) : map complete d'une traite, sans interface ---------------------------------------------
 // piste aleatoire (code) -> generation -> ciel / meteo -> parcours + voies IA -> caisses / boosters -> enregistrement ->
@@ -10605,6 +10899,7 @@ const MENUS = [
     { only: 'race', sep: true },
     { label: '⚡ Booster au centre de la vue…', only: 'race', run: addBoostAtView },
     { label: '🌀 Checkpoint téléporteur…', only: 'race', run: () => startCheckpointPick(true) },
+    { label: '🕳 Zone de chute au centre de la vue', only: 'race', run: addFallZoneAtView },
     { label: '🪐 Zone de gravité au centre de la vue', only: 'race', run: () => { setContext('race'); addGravZoneAtView(); } },
     { label: '💣 Mur de passage secret (s\'ouvre avec une arme)', only: 'race', run: addSecretDoorAtView },
     { label: '📚 Objet du jeu (bibliothèque)…', only: 'decor', run: clickId('dlib') },
@@ -10661,6 +10956,7 @@ const MENUS = [
       { label: '🎵 Musique de la piste…', create: true, run: openMusic },
       { label: '⏱ Temps des reliques et des fantômes…', create: true, run: openTimes }] },
     { label: '🎥 Visite virtuelle', run: clickId('tour') },
+    { label: '🏎 Essayer la piste (conduire)', run: clickId('drivebtn') },
     { label: '📷 Carte postale (image de la piste)…', run: () => openPostcard() },
     { label: '⟳ Actualiser la vue', run: clickId('refresh3d') },
     { label: '🗺 Parcours vu de dessus', only: 'race', enabled: () => !!lastRoute,
@@ -11019,7 +11315,7 @@ async function openCameraSettings() {
   q('#camno').onclick = () => ov.remove();
   const save = async values => {
     try { await api('/api/camera_settings', { track, values }); ov.remove();
-          status('Caméra de la piste enregistrée — réinstalle la piste (ou « Tester en jeu ») pour l\'appliquer', 'ok'); }
+          status('Caméra de la piste enregistrée — réinstalle la piste (ou « Tester » dans le jeu) pour l\'appliquer', 'ok'); }
     catch (e) { status('Erreur : ' + e.message, 'err'); }
   };
   q('#camorig').onclick = () => save({});
@@ -12080,7 +12376,13 @@ async function testInGame(chooseExe = false) {
     if (s.state === 'idle' || s.state === 'error') clearInterval(testPoll);
   }, 2000);
 }
-$('testgame').onclick = () => { if (!inCreation()) testInGame(false); };
+$('testgame').onclick = async () => {                    // « Tester » : dans le jeu (shadPS4) ou dans l'editeur (conduite)
+  if (inCreation()) return;
+  const c = await choose('Où veux-tu tester ta piste ?\n\n🎮 Dans le jeu : installe la piste, lance shadPS4 et démarre une course.\n'
+    + '🏎 Dans l\'éditeur : conduis le kart tout de suite, sans installer.', ['🎮 Démarrer shadPS4', '🏎 Tester dans l\'éditeur']);
+  if (c === 0) testInGame(false);
+  else if (c === 1) $('drivebtn').onclick();
+};
 $('uninstall').onclick = async () => {
   const c = await choose("Que veux-tu remettre d'origine dans le jeu : seulement la piste sélectionnée, ou tout ce qui a été installé ou créé ?",
                          ['Cette piste', 'Tout le jeu']);

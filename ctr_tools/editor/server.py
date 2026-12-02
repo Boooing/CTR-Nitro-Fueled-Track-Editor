@@ -331,14 +331,102 @@ def read_fall_zones(track):
     return out
 
 
+FALL_MANUAL = 'Respawn_Trigger_manual'     # zones de chute ajoutees a la main (2026-12-02)
+
+
+def _respawn_order(track, dz):
+    """Points de reapparition des sections, dans l'ordre de course : [(section, pos, cap, abscisse, nom)] (forme de
+    falls.respawn_layout + nom) et le chemin (P, S) pour situer une zone. None sans parcours ni point."""
+    import falls
+    try:
+        chain = race_chain(load_track(track))
+        path, _ = race_path_points(track)
+    except Exception:  # noqa: BLE001 - pas de parcours enregistre
+        return None
+    if not chain or not path:
+        return None
+    P = np.asarray(path, np.float64)
+    S = falls.arc(P)
+    roots = {n: o for n, o in dz.root_objects() if n}
+    pts, seen = [], set()
+    for k, (_, s) in enumerate(chain):
+        for r in s.get('respawn_points') or []:
+            n = str(r).split('::')[-1]
+            if n in seen or n not in roots:
+                continue
+            seen.add(n)
+            pos = list(dz.vec3(roots[n] + 0x20))
+            if pos[2] < FAR_BELOW / 2:
+                continue
+            pts.append((k, pos, 0.0, falls.project(P, S, pos), n))
+    return (sorted(pts, key=lambda p: p[3]), P, S) if pts else None
+
+
+def _link_fall_zone(dz, ent, names, ns):
+    """Liste des points de reapparition d'une zone (points seuls, comme Respawn_Trigger_Bridge : voir auto_falls)."""
+    rt = _component(dz, ent, 'CRespawnTriggerComponentData')
+    if rt is None:                                     # objet du meme nom qui n'est pas une zone (sous-objet du clone)
+        return False
+    lst = dz.deref(rt + _field(dz, 'CRespawnTriggerComponentData', '_respawnPoints'))
+    dz.set_handle_list(lst, [(n, ns) for n in names])
+    return True
+
+
+def _zone_points_for(order, center):
+    """Les 3 points de reapparition qui precedent la zone sur le parcours (le plus proche avant elle d'abord) : un
+    point juste apres le trou, meme plus proche a vol d'oiseau, renverrait le kart de l'autre cote."""
+    import falls
+    pts, P, S = order
+    return [pts[i][4] for i in falls.before(pts, falls.project(P, S, center))]
+
+
+def _new_fall_zone(dz, name):
+    """Entite de zone de chute de plus (clone d'une zone du _Design, sinon celle de Crash Cove) -> objet."""
+    roots = {n: o for n, o in dz.root_objects() if n}
+    model = FALL_TEMPLATE if FALL_TEMPLATE in roots else next(
+        (n for n, o in roots.items() if (n.startswith(FALL_AUTO) or n.startswith(FALL_MANUAL))
+         and _component(dz, o, 'CRespawnTriggerComponentData') is not None), None)
+    if model is None:
+        donor = _falls_donor()
+        dz.import_entity(donor[0], donor[1][FALL_TEMPLATE], name)
+    else:
+        owned = dz.owned_by(DESIGN_ENTITY_TYPES)
+        names = {o: n for n, o in dz.root_objects()}
+        _, pairs = dz.clone_owned(roots[model], name, owned[roots[model]], names)
+        dz.add_roots(pairs)
+    ent = {n: o for n, o in dz.root_objects() if n}[name]
+    box = _component(dz, ent, 'CTriggerVolumeBoxComponentData')
+    bf = dz.find_field(box, '_bitfield')[0]
+    struct.pack_into('<I', *dz._loc(bf), dz.u32(bf) | 1)           # boite active (RespawnTrigger_01 de Crash Cove : 0)
+    return ent
+
+
 def write_fall_zones(track, zones):
-    """Zones modifiees dans l'editeur : [{name, pos, dims, deleted}] -> _Design enregistre. -> lignes du rapport."""
+    """Zones modifiees dans l'editeur : [{name, pos, dims, yaw, deleted, new}] -> _Design enregistre. -> lignes du
+    rapport. Zone ajoutee (new, 2026-12-02) ou deplacee : rattachee aux points de reapparition qui la precedent."""
     logical = start_finish.design_file(track)
     dz = IgzFile(base_file(track, logical)[0])
     roots = {n: o for n, o in dz.root_objects() if n}
-    moved = removed = 0
+    ns = f'{track}_Design'
+    order = _respawn_order(track, dz)
+    moved = removed = added = linked = 0
+    taken = {n for n in roots if n.startswith(FALL_MANUAL)}
+    k = 0
     for z in zones:
-        ent = roots.get(z.get('name'))
+        if z.get('new'):
+            if z.get('deleted'):
+                continue
+            while f'{FALL_MANUAL}{k:03d}' in taken:
+                k += 1
+            name = f'{FALL_MANUAL}{k:03d}'
+            taken.add(name)
+            ent = _new_fall_zone(dz, name)
+            roots[name] = ent
+            added += 1
+            was = None
+        else:
+            ent = roots.get(z.get('name'))
+            was = list(dz.vec3(ent + 0x20)) if ent is not None else None
         box = _component(dz, ent, 'CTriggerVolumeBoxComponentData') if ent is not None else None
         if box is None:
             continue
@@ -347,12 +435,24 @@ def write_fall_zones(track, zones):
             struct.pack_into('<3f', *dz._loc(ent + 0x20), p[0], p[1], FAR_BELOW)
             removed += 1
             continue
-        struct.pack_into('<3f', *dz._loc(ent + 0x20), *[float(c) for c in z['pos']])
+        pos = [float(c) for c in z['pos']]
+        struct.pack_into('<3f', *dz._loc(ent + 0x20), *pos)
         struct.pack_into('<3f', *dz._loc(dz.find_field(box, '_dimensions')[0]), *[max(100.0, float(c)) for c in z['dims']])
         _set_zone_yaw(dz, ent, z.get('yaw'))
-        moved += 1
+        if not z.get('new'):
+            moved += 1
+        if order and (was is None or math.dist(was[:2], pos[:2]) > 1.0):
+            _link_fall_zone(dz, ent, _zone_points_for(order, pos), ns)
+            linked += 1
+    if added:
+        safe_compact(track, logical, dz)
     open(saved_path(logical), 'wb').write(dz.to_bytes())
-    return [f'zones de chute : {moved} placée(s)' + (f', {removed} supprimée(s)' if removed else '')]
+    out = [f'zones de chute : {moved} placée(s)' + (f', {added} ajoutée(s)' if added else '') + (f', {removed} supprimée(s)' if removed else '')]
+    if added and not order:
+        out.append('zones ajoutées sans point de réapparition : enregistre d\'abord le parcours, puis « Chutes et réapparitions »')
+    elif linked:
+        out.append(f'{linked} zone(s) rattachée(s) aux points de réapparition qui les précèdent')
+    return out
 
 
 # -- zones camera (2026-11-12) : parois roulables (sol « Driving wall ») a plus de 90 deg ou a l'envers, la camera du
@@ -8374,6 +8474,14 @@ def auto_falls(req):
     for name in zautos[len(zones):]:
         p = list(dz.vec3(roots[name] + 0x20))
         struct.pack_into('<3f', *dz._loc(roots[name] + 0x20), p[0], p[1], FAR_BELOW)
+    # zones ajoutees a la main : gardees, rattachees aux nouveaux points qui les precedent
+    S_ = falls.arc(P)
+    for name, ent in roots.items():
+        if not name.startswith(FALL_MANUAL) or dz.objects.get(ent) not in DESIGN_ENTITY_TYPES:
+            continue
+        c = list(dz.vec3(ent + 0x20))
+        if c[2] > FAR_BELOW / 2:
+            _link_fall_zone(dz, ent, [used[i] for i in falls.before(points, falls.project(P, S_, c))], ns)
     progress.step('écriture', 0.85)
     safe_compact(track, design, dz)
     dz.save(saved_path(design))
@@ -11881,6 +11989,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, open(os.path.join(HERE, 'creator.js'), 'rb').read(), 'text/javascript; charset=utf-8')
             elif u.path == '/clay.js':                       # sol en pate a modeler (essai 2026-11-24)
                 self._send(200, open(os.path.join(HERE, 'clay.js'), 'rb').read(), 'text/javascript; charset=utf-8')
+            elif u.path == '/drive.js':                      # essayer la piste : conduite du kart (2026-11-30)
+                self._send(200, open(os.path.join(HERE, 'drive.js'), 'rb').read(), 'text/javascript; charset=utf-8')
             elif u.path == '/api/route_start':               # depart propose : objet Start / Finish, sinon damier
                 self._send(200, route_start_guess(parse_qs(u.query)['track'][0]))
             elif u.path == '/api/music':                      # musique de la piste : etat

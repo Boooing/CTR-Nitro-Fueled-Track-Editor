@@ -10,7 +10,30 @@ Import your own map (OBJ / COLLADA / glTF) or **build one from scratch in the ed
 
 ---
 
-## What's new in v0.8.9
+## What's new in v0.9
+
+### Drive your track in the editor
+- **▶ Test** now asks where to test: **start shadPS4** (as before: install, launch, race) or **test in the editor**, right away and without installing.
+- In the editor you drive a kart on your track with the game's own driving settings: the five driving styles, speed and acceleration, turning, hop, drift with its gauge and the three drift turbos, air-time turbos, start turbo, track boosters, walls, falls and respawn. Laps and times are counted on your course. Keyboard (arrows or ZQSD, Space, Shift) or gamepad.
+- Game-sized kart, chase camera with the game's distance and field of view (wider during a turbo), turbo flames from the exhaust pipes. The camera does not jump with the kart.
+
+### Fall zones
+- **+ Fall zone** (*View › Track* or *Add*): add your own fall zone, place it (W) and size it (R). When you save, it is linked to the respawn points just before it on the course, and linked again if you move it or recompute *Falls and respawns*.
+
+### Water
+- Water no longer covers the road: where the road is under the water level, the water stops at the road edge (also in the preview of the base; the build report says how much was removed).
+- The water of the game is now exactly the water shown in the editor (a small pool could appear in game only, next to the road).
+
+### Map packs (.zip)
+- The **base of the Creation** (route, relief, paint, water, sown scenery) is saved in the pack: after an import, *Route*, *Relief*, *Paint* and *Scenery* work as on the author's PC, and a new build replaces the imported ground instead of adding a second one.
+- Packs using objects copied from one of the author's own created tracks now import: the original object of the game is used.
+- Menu images are exported again with the pack (a missing image stopped the others).
+
+### In the editor
+- **Drop to ground** (G) only uses the ground: the object no longer lands on top of a rock, a tree or another object.
+- Kart of the tour at the right size.
+
+## What was new in v0.8.9
 
 ### Secret passages
 - **Add › 💣 Secret passage**: a wall that slides away when a weapon hits it, then comes back, like the temple gate of Tiger Temple. Use the stone wall of the game or **any object of your scenery** (right-click › *Secret passage*), and choose the direction (down, up, left, right, forward, back) and the distance. Its collision moves with it, and the opening and closing sounds come along.
@@ -440,6 +463,29 @@ Third-party: [three.js](https://threejs.org) (MIT, `ctr_tools/editor/vendor/thre
 Importe ta map (OBJ / COLLADA / glTF) ou **construis-la de zéro dans l'éditeur**, transforme-la en course jouable en quelques clics et ajoute-la au jeu comme **nouvelle piste** ou à la place d'une piste existante : IA, caisses, boosters, réapparitions, mini-carte, images de menu, ta propre musique, lumières et même téléporteurs.
 
 Ce dossier contient l'éditeur seul. **CTR Track Installer**, l'appli à part pour les joueurs, n'en fait pas partie.
+
+### Nouveautés de la v0.9
+
+#### Conduire sa piste dans l'éditeur
+- **▶ Tester** demande maintenant où tester : **démarrer shadPS4** (comme avant : installation, lancement, course) ou **tester dans l'éditeur**, tout de suite et sans installer.
+- Dans l'éditeur, tu conduis un kart sur ta piste avec les réglages de conduite du jeu : les cinq styles de pilotage, vitesse et accélération, virage, saut, dérapage avec sa jauge et ses trois turbos, turbos de temps en l'air, départ turbo, boosters de la piste, murs, chutes et réapparition. Tours et temps comptés sur ton parcours. Clavier (flèches ou ZQSD, Espace, Maj) ou manette.
+- Kart à la taille du jeu, caméra de poursuite à la distance et au champ de vision du jeu (plus large en turbo), flammes du turbo sorties des pots d'échappement. La caméra ne saute pas avec le kart.
+
+#### Zones de chute
+- **+ Zone de chute** (*Affichage › Piste* ou *Ajouter*) : ajoute ta propre zone de chute, place-la (W) et règle sa taille (R). À l'enregistrement, elle est rattachée aux points de réapparition juste avant elle sur le parcours, et de nouveau si tu la déplaces ou relances *Chutes et réapparitions*.
+
+#### Eau
+- L'eau ne recouvre plus la route : là où la route est sous le niveau de l'eau, l'eau s'arrête au bord de la route (aussi dans l'aperçu de la base ; le rapport de génération indique ce qui a été retiré).
+- L'eau du jeu est maintenant exactement celle montrée dans l'éditeur (une petite flaque pouvait apparaître en jeu seulement, près de la route).
+
+#### Packs de maps (.zip)
+- La **base de la Création** (tracé, relief, peinture, eau, décor semé) est enregistrée dans le pack : après un import, *Route*, *Relief*, *Peinture* et *Décor* fonctionnent comme chez l'auteur, et une nouvelle génération remplace le sol importé au lieu d'en ajouter un second.
+- Les packs qui utilisent des objets copiés depuis une piste créée par l'auteur s'importent : l'objet d'origine du jeu est utilisé.
+- Les images de menu sont de nouveau exportées avec le pack (une image manquante bloquait les autres).
+
+#### Dans l'éditeur
+- **Poser au sol** (G) ne se sert que du sol : l'objet ne se pose plus sur un rocher, un arbre ou un autre objet.
+- Kart de la visite à la bonne taille.
 
 ### Nouveautés de la v0.8.9
 

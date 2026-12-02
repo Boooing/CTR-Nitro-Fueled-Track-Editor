@@ -159,10 +159,40 @@ def _loop_from_lap(path, finish):
     return P[i0:i1].tolist() if i1 - i0 > 10 else P.tolist()
 
 
+GEN_LABEL = 'Createur —'          # lot d'import d'une generation de la base (track_creator.OBJ_NAME + date)
+
+
+def _is_generated(label):
+    return str(label or '').startswith(GEN_LABEL)
+
+
+def _export_creator(track, zf, folder, mp):
+    """Base de la Creation (trace, relief, peinture, eau, decor seme : creator.json) dans le pack (2026-12-02, demande :
+    « quand j'importe un zip, je dois pouvoir utiliser les outils relief, peinture et decor »)."""
+    S = _S()
+    p = S.creator_path(track)
+    if os.path.exists(p):
+        zf.write(p, f'{folder}/creator.json')
+        mp['creator'] = 'creator.json'
+
+
+def _import_creator(zf, folder, track, mp, report):
+    """Base du pack -> piste cible ; l'ancienne base de la cible (autre piste) est mise de cote, pas supprimee."""
+    S = _S()
+    paths = [S.creator_path(track), S.creator_path(track)[:-5] + '_draft.json', S.creator_ground_file(track)]
+    for p in paths:                                       # base de la cible : ne correspond plus a ce qui est importe
+        if os.path.exists(p):
+            os.replace(p, p + '.avant_import')
+    if mp.get('creator'):
+        open(S.creator_path(track), 'wb').write(zf.read(f"{folder}/{mp['creator']}"))
+        report.append('base de la Création reprise : outils Route, Relief, Peinture et Décor utilisables')
+
+
 def export_track(track, zf, folder):
     """Ecrit <folder>/... de la piste dans le zip ; -> (entree de pack.json, lignes du rapport)."""
     S = _S()
     from decor import DecorFile, model_logical_path
+    import library
     import preview
     from PIL import Image
     report = []
@@ -188,11 +218,17 @@ def export_track(track, zf, folder):
             if isinstance(lk, dict) and 'custom' in lk and not lk.get('library'):
                 entry.update(kind='model', model=lk['custom'], surface=lk.get('surface', 'auto'))
                 used_models.add(lk['custom'])
-            elif isinstance(lk, dict) and lk.get('library'):
-                entry.update(kind='library', model=lk['custom'], pak=lk['library'], surface=lk.get('surface', 'auto'))
-            elif o['id'] not in orig_ids:                  # copie d'un objet d'origine : modele du jeu de cette piste
-                entry.update(kind='library', model=model_logical_path(o['model']), pak=S.track_pak(track),
-                             surface='auto')
+            elif (isinstance(lk, dict) and lk.get('library')) or o['id'] not in orig_ids:
+                # objet du jeu (bibliotheque, ou copie d'un objet d'origine) ; modele range dans une piste creee
+                # (T9xx_Custom_Map, absente chez les autres) -> le meme modele du jeu
+                lib = isinstance(lk, dict) and lk.get('library')
+                model, pak = (lk['custom'], lk['library']) if lib else (model_logical_path(o['model']), S.track_pak(track))
+                r = library.resolve(S.ARCHIVES, model, pak)
+                if r:
+                    model, pak = r
+                entry.update(kind='library', model=model, pak=pak, surface=lk.get('surface', 'auto') if lib else 'auto')
+                if lib and lk.get('tag'):                  # decor seme par la base ('creator') : remplace a la generation suivante
+                    entry['tag'] = lk['tag']
             else:
                 present.add(o['id'])
                 if o['id'] in orig and not same(o, orig[o['id']]):       # objet d'origine deplace
@@ -206,6 +242,7 @@ def export_track(track, zf, folder):
                 originals.setdefault(art, {'moves': {}, 'deleted': []})['deleted'] = gone
     mp['objects'] = objects
     mp['originals'] = originals                            # rejoue seulement sur la meme piste (memes objets)
+    _export_creator(track, zf, folder, mp)
 
     # modeles importes : maillage en OBJ ; materiau = image importee, materiau du jeu (nom) ou gabarit
     mp['models'], textures = {}, {}
@@ -226,6 +263,8 @@ def export_track(track, zf, folder):
         mat = (reg.get(logical) or {}).get('material') or 'gabarit'
         tex = next((n for n, i in texreg.items() if i['material_id'] == mat), None)
         info = {'obj': f'models/{name}.obj'}
+        if _is_generated((reg.get(logical) or {}).get('import')):
+            info['generated'] = True                       # sol / route de la base : remplace a la generation suivante
         if tex:
             info['texture'] = tex
             textures[tex] = texreg[tex]
@@ -309,8 +348,10 @@ def export_track(track, zf, folder):
         files = S.menu_logicals(track)
         for k in info['images']:
             orig, logical = S._menu_original(track, files[f'image_{k}'])
+            if orig is None:                               # image absente des archives de menu (avant : saved_path(None) -> plus aucune image exportee)
+                continue
             p = S.saved_path(logical)
-            if orig is None or not os.path.exists(p):
+            if not os.path.exists(p):
                 continue
             rgba, _ = preview.decode_texture(open(p, 'rb').read(), 4096)
             buf = io.BytesIO()
@@ -488,8 +529,10 @@ def _place_decor(track, zf, folder, mp, report):
         new_logical = f'models/{S.CUSTOM_DIR}/{name}.igz'
         open(S.custom_model_path(new_logical), 'wb').write(
             build_model(template, pos, nrm, uvs, tan, tris, f'{S.CUSTOM_DIR}/{name}', material))
+        # sol / route generes par la base : meme lot qu'une generation (« Createur — ... »), remplaces par la suivante
+        label = f"pack {mp.get('title')} — {time.strftime('%d/%m %H:%M')}"
         reg[new_logical] = {'name': name, 'vertices': len(pos), 'triangles': len(tris), 'material': mat_id,
-                            'import': f"pack {mp.get('title')} — {time.strftime('%d/%m %H:%M')}"}
+                            'import': f'{GEN_LABEL} {label}' if info.get('generated') else label}
         model_map[logical] = new_logical
     S.save_custom_models(track, reg)
     if missing_mat:
@@ -503,9 +546,18 @@ def _place_decor(track, zf, folder, mp, report):
         raise ValueError(f'{os.path.basename(art)} : aucun objet modèle à copier')
     used = set(df.names.values())
     specs, pending, names = [], [], {}
+    lib_missing, lib_fixed = 0, 0
     for o in mp.get('objects') or []:
         if o['kind'] == 'model' and o['model'] not in model_map:
             continue
+        if o['kind'] != 'model':                           # objet du jeu : modele de la piste creee de l'auteur -> celui du jeu
+            r = library.resolve(S.ARCHIVES, o['model'], o.get('pak'))
+            if r is None:
+                lib_missing += 1                           # absent de tes archives : objet ignore (la collision le lirait)
+                continue
+            if r[0] != o['model']:
+                lib_fixed += 1
+                o = {**o, 'model': r[0], 'pak': r[1]}
         name, k = o['name'] or 'Objet', 1
         while name in used:
             k += 1
@@ -517,22 +569,21 @@ def _place_decor(track, zf, folder, mp, report):
     S.progress.step('écriture du décor', 0.6)
     created = df.duplicate_many(specs)
     links = S.load_links(track)
-    lib_missing = 0
     for new_id, o in zip(created, pending):
         if o['kind'] == 'model':
             logical = model_map[o['model']]
             df.set_model(new_id, 'models:\\' + S.CUSTOM_DIR.replace('/', '\\') + '\\' + os.path.basename(logical)[:-4] + '.igb')
             links.setdefault(art, {})[str(new_id)] = {'custom': logical, 'surface': o.get('surface', 'auto')}
         else:
-            if library.find_pak(S.ARCHIVES, o['model'], (o['pak'],)) is None:
-                lib_missing += 1
             df.set_model(new_id, library.file_name(o['model']))
             links.setdefault(art, {})[str(new_id)] = {'custom': o['model'], 'surface': o.get('surface', 'auto'),
-                                                      'library': o['pak']}
+                                                      'library': o['pak'], **({'tag': o['tag']} if o.get('tag') else {})}
     S.save_links(track, links)
     S.write_art(track, art, df)
+    if lib_fixed:
+        report.append(f'{lib_fixed} objet(s) copiés dans une piste créée par l\'auteur : modèle d\'origine du jeu utilisé')
     if lib_missing:
-        report.append(f'{lib_missing} objet(s) du jeu introuvables dans tes archives (gardés, mais invisibles)')
+        report.append(f'{lib_missing} objet(s) du jeu introuvables dans tes archives : ignorés')
     if mp.get('road'):
         json.dump({'objects': [{'file': art, 'name': names.get(n, n)} for n in mp['road']]},
                   open(S.road_source_path(track), 'w'), indent=1)
@@ -742,6 +793,7 @@ def import_map(zf, folder, track, report):
     mp = json.loads(zf.read(f'{folder}/map.json'))
     S.progress.step('remise à l\'origine de la piste', 0.0)
     _clean_target(track)
+    _import_creator(zf, folder, track, mp, report)
     # 1. « Nouvelle map »
     nm = mp.get('newmap') or {}
     if nm.get('strip_ground') or nm.get('strip_art') or nm.get('move_away'):

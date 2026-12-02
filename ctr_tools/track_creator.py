@@ -1666,6 +1666,7 @@ def mark_textures():
 
 
 WATER_DEEP = 1.5        # m : plus d'eau que ca -> zone de chute (reapparition) ; moins : on roule au fond
+WATER_ROAD_CLEAR = 0.3  # m : route a moins de ca au-dessus du niveau de l'eau = route noyee (eau retiree, 2026-12-02)
 WATER_DZ = -5.0         # m (0,3 puis 1 avant, le 2026-11-12 ; creator.js idem) : niveau par defaut sous le bord le plus bas du creux
 WATER_REPEAT = 24.0     # m : repetition de la texture d'eau
 WATER_FALL_TILE = 40.0  # m : zones de chute de l'eau profonde, en carreaux (reapparition proche de l'endroit de la chute)
@@ -1775,12 +1776,13 @@ def water_texture(size=512, kind='clear'):
     return buf.getvalue()
 
 
-def _road_top(xs, ys, C):
-    """Dessus de la route (la plus haute) sous chaque sommet de la grille (metres), -inf hors de la route."""
+def _road_top(xs, ys, C, pad=0.0):
+    """Dessus de la route (la plus haute) sous chaque sommet de la grille (metres), -inf hors de la route. pad (m) :
+    route elargie d'autant de chaque cote (eau tenue a distance du bord, _water)."""
     cell = xs[1] - xs[0]
     rz = np.full((len(ys), len(xs)), -np.inf)
     for x, y, z, w in C[:, :4]:
-        r = w / 2
+        r = w / 2 + pad
         a0, a1 = max(0, int((x - r - xs[0]) // cell)), min(len(xs) - 1, int((x + r - xs[0]) // cell) + 1)
         b0, b1 = max(0, int((y - r - ys[0]) // cell)), min(len(ys) - 1, int((y + r - ys[0]) // cell) + 1)
         if a1 < a0 or b1 < b0:
@@ -1792,7 +1794,7 @@ def _road_top(xs, ys, C):
     return rz
 
 
-def _water(ob, xs, ys, H, waters, hole, terrain=None, C=None):
+def _water(ob, xs, ys, H, waters, hole, terrain=None, C=None, H_base=None):
     """Surfaces d'eau (objets CreatorWaterNN, matiere du type d'eau, sans collision) et zones de chute de l'eau profonde.
     waters = [{x, y, dz, type}] (creux remplis) ou [{paint: 1, level, v: [sommets], type}] (eau peinte au pinceau,
     niveau absolu en pouces ; sous l'eau = sommets peints dont le sol est plus bas). -> (nb d'eaux, zones [{'center',
@@ -1801,25 +1803,49 @@ def _water(ob, xs, ys, H, waters, hole, terrain=None, C=None):
     wet = np.zeros((len(ys), len(xs)), bool)
     nyc, nxc = len(ys) - 1, len(xs) - 1
     road_z = _road_top(xs, ys, C) if C is not None and len(xs) > 1 and any(not w.get('paint') for w in waters or []) else None
+    # controle « eau sur la route » (2026-12-02, « parfois elle deborde et se place sur la route ») : eau peinte sur la
+    # route, ou creux dont le niveau (bord + dz) depasse la route -> pas d'eau sur la route ni a une case de son bord
+    # (sauf sous un pont : route au-dessus du niveau + WATER_ROAD_CLEAR)
+    road_pad = _road_top(xs, ys, C, pad=float(xs[1] - xs[0])) if C is not None and len(xs) > 1 and waters else None
+    # niveau et etendue calcules sur le sol de la base (celui que montre l'editeur, creator.js waterBasin), pas sur le sol
+    # raccorde a la route : avant (2026-12-02, « parfois elle n'est pas visible dans l'editeur mais presente dans le jeu »)
+    # un creux cree par le raccord pres de la route se remplissait en jeu seulement. Puis : pas d'eau ou le sol final est
+    # au-dessus du niveau (talus de la route)
+    HB = H_base if H_base is not None and H_base.shape == H.shape else H
     for k, w in enumerate(waters or []):
         r = None
         try:
             if w.get('paint'):
                 if terrain:
                     L = float(w['level']) / INCH
-                    mask = paint_mask(terrain, xs, ys, w.get('v')) & (H < L)
+                    mask = paint_mask(terrain, xs, ys, w.get('v')) & (HB < L) & (H < L)
                     r = (L, mask) if mask.any() else None
             else:
-                r = water_basin(xs, ys, H, float(w['x']) / INCH, float(w['y']) / INCH, float(w.get('dz', WATER_DZ * INCH)) / INCH, road_z)
+                r = water_basin(xs, ys, HB, float(w['x']) / INCH, float(w['y']) / INCH, float(w.get('dz', WATER_DZ * INCH)) / INCH, road_z)
+                if r is not None:
+                    r = (r[0], r[1] & (H < r[0])) if (r[1] & (H < r[0])).any() else None
         except (KeyError, TypeError, ValueError):
             r = None
         if r is None:
             report.append(f'eau {k + 1} : ' + ('aucune zone peinte sous son niveau' if w.get('paint') else 'plus de creux à cet endroit'))
             continue
         L, mask = r
+        if road_pad is not None and road_pad.shape == mask.shape:
+            blocked = (road_pad > -np.inf) & (road_pad < L + WATER_ROAD_CLEAR)
+            over = mask & blocked
+            if over.any():
+                mask = mask & ~blocked
+                area = int(over.sum() * float(xs[1] - xs[0]) ** 2)
+                report.append(f'eau {k + 1} : retirée de la route (elle la recouvrait sur ~{area} m²)')
+                if not mask.any():
+                    continue
+        else:
+            blocked = None
         if mask.shape == wet.shape:
             wet |= mask
         cell = mask[:-1, :-1] | mask[1:, :-1] | mask[:-1, 1:] | mask[1:, 1:]
+        if blocked is not None:                          # case qui touche la route : pas d'eau (le quad deborderait dessus)
+            cell &= ~(blocked[:-1, :-1] | blocked[1:, :-1] | blocked[:-1, 1:] | blocked[1:, 1:])
         cells = [(a, b) for b, a in np.argwhere(cell) if not hole[b, a]]
         # eau peinte : bord en biais (case a 3 coins = triangle, moins de 3 : rien ; creator.js idem)
         tris = []
@@ -2044,6 +2070,7 @@ def build(points_in, closed, ground_z, kit='sable', terrain=None, barriers='curv
     # au bord d'une zone « creusee sous la route » devenait un pont de terre au-dessus de la route)
     dig = _dig_mask(terrain, xs, ys)
     sculpt0 = H - gz
+    H_base = H.copy()                                    # sol de la base tel que l'editeur l'affiche (eau, _water)
     H = _conform(xs, ys, H, C, closed, left, right, dig,
                  float((terrain or {}).get('blend') or BLEND_SLOPE), sculpt0)
     for b in BR:                                         # routes secondaires : raccordees ensuite, sur le sol deja raccorde
@@ -2124,7 +2151,7 @@ def build(points_in, closed, ground_z, kit='sable', terrain=None, barriers='curv
         n_clay = int(len(clay['tris']))
 
     # eau des creux (outil du Relief « Remplir d'eau », 2026-11-12) : surface plane au niveau, sans collision
-    n_water, water_falls, water_rep, water_kinds, wet = _water(ob, xs, ys, H, waters, hole, terrain, C_all)
+    n_water, water_falls, water_rep, water_kinds, wet = _water(ob, xs, ys, H, waters, hole, terrain, C_all, H_base)
 
     # ponts : la ou la route passe nettement au-dessus du terrain (au-dessus d'elle-meme), tablier en roche
     # (flancs de DECK m sous les bords et dessous) ; la collision n'est que la route

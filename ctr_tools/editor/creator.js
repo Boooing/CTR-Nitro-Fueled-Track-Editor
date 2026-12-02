@@ -2244,6 +2244,27 @@ export function initCreator(ctx) {
     }
     return k;
   }
+  // controle « eau sur la route » (2026-12-02 ; track_creator._water idem) : dessus de la route sous chaque sommet, route
+  // elargie d'une case ; un sommet ou la route est sous le niveau + 30 cm n'a pas d'eau (sauf sous un pont)
+  const WATER_ROAD_CLEAR = 0.3 * IN;
+  function roadTopGrid() {
+    const T = S.terrain, n = T.n, cell = T.cell, rt = new Float32Array(n * n).fill(-Infinity);
+    for (const list of roadIndex().cells.values()) for (const q of list) {
+      const r = q[3] / 2 + cell, z = q[2];
+      const i0 = Math.max(0, Math.floor((q[0] - r - T.x0) / cell)), i1 = Math.min(n - 1, Math.ceil((q[0] + r - T.x0) / cell));
+      const j0 = Math.max(0, Math.floor((q[1] - r - T.y0) / cell)), j1 = Math.min(n - 1, Math.ceil((q[1] + r - T.y0) / cell));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++)
+        if (Math.hypot(T.x0 + i * cell - q[0], T.y0 + j * cell - q[1]) < r && rt[j * n + i] < z) rt[j * n + i] = z;
+    }
+    return rt;
+  }
+  function clipWaterRoad(b, rt) {                          // -> sommets retires (la region est modifiee)
+    let cut = 0;
+    for (let v = 0; v < b.region.length; v++)
+      if (b.region[v] && rt[v] > -Infinity && rt[v] < b.level + WATER_ROAD_CLEAR) { b.region[v] = 0; cut++; }
+    if (cut) { b.count -= cut; b.blocked = rt.map(z => z > -Infinity && z < b.level + WATER_ROAD_CLEAR ? 1 : 0); }
+    return cut;
+  }
   function renderWater() {
     S.waterGroup ??= (() => { const g = new THREE.Group(); group.add(g); return g; })();
     S.waterMats ??= {};
@@ -2259,16 +2280,20 @@ export function initCreator(ctx) {
     S.waterInfo = [];
     const T = S.terrain; if (!T) return;
     const n = T.n, cell = T.cell;
+    const rt = (S.points?.length > 1 && S.waters.length) ? roadTopGrid() : null;
     S.waters.forEach((w, k) => {
       const b = waterBasin(w);
+      const cut = b && rt ? clipWaterRoad(b, rt) : 0;
       S.waterInfo.push(b && b.count ? { level: b.level, spill: b.spill, count: b.count, deep: b.deep, depth: b.level - b.bottom,
-                                        road: roadInWater(b), area: b.count * (cell / IN) ** 2 } : null);
+                                        road: roadInWater(b), cut: cut * (cell / IN) ** 2, area: b.count * (cell / IN) ** 2 } : null);
       if (!b || !b.count) return;
       // cases dont un coin est sous l'eau : surface plane au niveau (le relief plus haut la cache sur la rive)
       const pos = [];
       for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
         const v = j * n + i, R = b.region, q = [R[v], R[v + 1], R[v + n + 1], R[v + n]], k4 = q[0] + q[1] + q[2] + q[3];
         if (!k4) continue;
+        const B = b.blocked;                                 // case qui touche la route : pas d'eau (elle deborderait dessus)
+        if (B && (B[v] || B[v + 1] || B[v + n + 1] || B[v + n])) continue;
         const x0 = T.x0 + i * cell, y0 = T.y0 + j * cell, x1 = x0 + cell, y1 = y0 + cell, z = b.level - 2;
         const C = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
         // eau peinte : bord en biais (case a 3 coins = triangle, moins de 3 : rien) ; trou : case entiere (la rive cache le bord)
@@ -2289,7 +2314,8 @@ export function initCreator(ctx) {
       const inf = S.waterInfo?.[k];
       const txt = (w.paint ? '🖌 ' : '') + WATER_TYPES[waterType(w)][0] + ' · ' + (!inf ? '<span style="color:var(--err)">' + (w.paint ? 'aucune zone peinte sous le niveau' : 'pas de creux ici (le niveau est sous le sol)') + '</span>'
         : `${Math.round(inf.area)} m², ${f1(inf.depth)} m au plus profond · ${inf.deep ? '<b>profond</b> : on tombe' : 'peu profond : on roule au fond'}`
-          + (inf.road ? ' · <span style="color:var(--err)">⚠ la route passe dans l\'eau</span>' : ''));
+          + (inf.cut ? ` · <span style="color:#e0a030">retirée de la route (~${Math.round(inf.cut)} m²)</span>` : '')
+          + (inf.road && !inf.cut ? ' · <span style="color:var(--err)">⚠ la route passe dans l\'eau</span>' : ''));
       return `<div data-w="${k}" style="display:flex;gap:4px;align-items:center;padding:3px 4px;border-radius:4px;cursor:pointer;${k === S.waterSel ? 'background:#56b8ff22' : ''}">
         <span style="flex:1;font-size:12px">💧 ${k + 1} · ${txt}</span><button data-wdel="${k}" title="Retirer cette eau">🗑</button></div>`;
     }).join('') : '<div class="note" style="font-size:12px">Aucune eau. Clique au fond d\'un trou creusé pour le remplir.</div>';

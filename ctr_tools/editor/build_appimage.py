@@ -106,6 +106,7 @@ def main():
            '--add-data', f'{os.path.join(HERE, "i18n.js")}{sep}.',
            '--add-data', f'{os.path.join(HERE, "creator.js")}{sep}.',      # onglet Creation (oublie avant le 2026-11-13)
            '--add-data', f'{os.path.join(HERE, "clay.js")}{sep}.',         # sol en pate a modeler (2026-11-24)
+           '--add-data', f'{os.path.join(HERE, "drive.js")}{sep}.',         # essayer la piste : conduite du kart (2026-11-30)
            '--add-data', f'{os.path.join(HERE, "vendor")}{sep}vendor',
            '--hidden-import', 'server', '--hidden-import', 'updater',
            '--hidden-import', 'dae_import', '--hidden-import', 'gltf_import',   # import COLLADA / glTF (2026-11-27)
