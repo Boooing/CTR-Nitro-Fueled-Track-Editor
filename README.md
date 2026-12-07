@@ -8,6 +8,8 @@ Import your own map (OBJ / COLLADA / glTF) or **build one from scratch in the ed
 >
 > This folder holds the editor only. **CTR Track Installer**, the separate app for players, is not part of it.
 
+Discord : https://discord.gg/m3Zv6sXEgU
+
 ---
 
 ## What's new in v0.9.1
