@@ -53,10 +53,67 @@ class Entry:
     name_hash: int
 
 
+def open_shared(path):
+    """Ouvre un fichier en lecture sans empecher qu'on le remplace (2026-12-07). Sous Windows, open() refuse aux autres
+    le droit de supprimer / renommer : une archive gardee ouverte par le cache (ici ou dans un autre editeur ouvert en
+    meme temps) faisait echouer l'ecriture de update3.pak (« Acces refuse », creation d'une map). Avec FILE_SHARE_DELETE,
+    le remplacement passe ; ce lecteur garde l'ancienne version et le cache rouvre (taille / date changees)."""
+    if os.name != 'nt':
+        return open(path, 'rb')
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.HANDLE)
+    h = k32.CreateFileW(os.fspath(path), 0x80000000, 0x1 | 0x2 | 0x4, None, 3, 0x80, None)   # lecture, partage total
+    if h in (None, wintypes.HANDLE(-1).value):
+        err = ctypes.get_last_error()
+        raise OSError(0, ctypes.FormatError(err).strip(), os.fspath(path), err)
+    try:
+        return os.fdopen(msvcrt.open_osfhandle(h, os.O_RDONLY | os.O_BINARY), 'rb')
+    except Exception:
+        k32.CloseHandle(h)
+        raise
+
+
+def replace_file(src, dst):
+    """os.replace, qui marche aussi quand dst est garde ouvert par un lecteur (open_shared, autre editeur) : sous Windows
+    10+, renommage « POSIX » (SetFileInformationByHandle, FileRenameInfoEx) ; les lecteurs gardent l'ancienne version."""
+    try:
+        os.replace(src, dst)
+        return
+    except PermissionError:
+        if os.name != 'nt':
+            raise
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.HANDLE)
+    k32.SetFileInformationByHandle.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    h = k32.CreateFileW(os.path.abspath(src), 0x00010000, 0x1 | 0x2 | 0x4, None, 3, 0x80, None)    # DELETE, partage total
+    if h in (None, wintypes.HANDLE(-1).value):
+        raise PermissionError(13, 'Accès refusé', dst)
+    try:
+        name = os.path.abspath(dst)
+        size = 20 + 2 * len(name) + 2              # Flags(4) + pad(4) + RootDirectory(8) + FileNameLength(4) + FileName
+        buf = ctypes.create_string_buffer(size)
+        ctypes.memmove(ctypes.addressof(buf), (0x1 | 0x2).to_bytes(4, 'little'), 4)   # REPLACE_IF_EXISTS | POSIX_SEMANTICS
+        ctypes.memmove(ctypes.addressof(buf) + 16, (2 * len(name)).to_bytes(4, 'little'), 4)
+        ctypes.memmove(ctypes.addressof(buf) + 20, name.encode('utf-16-le'), 2 * len(name))
+        if not k32.SetFileInformationByHandle(h, 22, buf, size):                  # 22 = FileRenameInfoEx
+            raise PermissionError(13, 'Accès refusé', dst)
+    finally:
+        k32.CloseHandle(h)
+
+
 class IgaArchive:
     def __init__(self, path, fileobj=None):
         self.path = path
-        self.f = fileobj or open(path, 'rb')
+        self.f = fileobj or open_shared(path)
         hdr = self.f.read(0x38)
         (magic, self.version, toc_size, n, self.sector, self.hash_div, self.hash_slop,
          nl, nm, ns, name_off, name_size, self.flags) = struct.unpack('<4sIIIIIIIIIQII', hdr)
@@ -324,10 +381,10 @@ class _OverlayFile:
     """Fichier dont les premiers octets viennent d'une sauvegarde (en-tete + TOC d'origine)."""
 
     def __init__(self, path, head):
-        self.f, self.head, self.pos = open(path, 'rb'), head, 0
+        self.f, self.head, self.pos, self.path = open_shared(path), head, 0, path
 
     def seek(self, pos, whence=0):
-        self.pos = pos if whence == 0 else (self.pos + pos if whence == 1 else os.path.getsize(self.f.name) + pos)
+        self.pos = pos if whence == 0 else (self.pos + pos if whence == 1 else os.path.getsize(self.path) + pos)
         return self.pos
 
     def tell(self):

@@ -425,7 +425,11 @@ def _layer_write(archives, origin, files):
     tmp = path + '.tmp'
     try:
         track_clone.write_archive(tmp, rows, template)
-        os.replace(tmp, path)
+        try:
+            pak_tool.replace_file(tmp, path)
+        except PermissionError:
+            raise RuntimeError(f'{LAYER} est ouvert par un autre programme (shadPS4 lancé, ou un autre éditeur ouvert '
+                               'sur le même jeu) : ferme-le puis recommence') from None
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)

@@ -352,7 +352,7 @@ def find_shadps4(configured=None):
 def emulator_running():
     if sys.platform != 'win32':
         return subprocess.run(['pgrep', '-f', 'shadps4'], capture_output=True).returncode == 0
-    out = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, text=True,
+    out = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, text=True, errors='replace',
                          creationflags=0x08000000).stdout.lower()
     return any(f'"{n}"' in out for n in EMU_IMAGE)
 

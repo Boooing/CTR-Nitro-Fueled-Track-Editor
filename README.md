@@ -8,8 +8,6 @@ Import your own map (OBJ / COLLADA / glTF) or **build one from scratch in the ed
 >
 > This folder holds the editor only. **CTR Track Installer**, the separate app for players, is not part of it.
 
-Discord : https://discord.gg/m3Zv6sXEgU
-
 ---
 
 ## What's new in v0.9.1
@@ -25,6 +23,7 @@ Discord : https://discord.gg/m3Zv6sXEgU
 - **+ Fall zone** is now only in *Add* (removed from *View*).
 - **Map pack import (.zip)**: importing a pack no longer leaves an old generation of the map under the new one, and an older unsaved draft of the base is no longer reloaded over the imported one.
 - **Indonesian**: many messages with a number or a name showed the translation of another message. Fixed.
+- **Creating a new map**: “Access denied” could stop the creation when another copy of the editor was open on the same game (it kept `update3.pak` open). The editor no longer blocks the game files it reads; if shadPS4 keeps the file open, a clear message says so.
 
 ## What was new in v0.9
 
@@ -496,6 +495,7 @@ Ce dossier contient l'éditeur seul. **CTR Track Installer**, l'appli à part po
 - **+ Zone de chute** est maintenant seulement dans *Ajouter* (retiré d'*Affichage*).
 - **Import d'un pack de maps (.zip)** : importer un pack ne laisse plus une ancienne génération de la map sous la nouvelle, et un brouillon plus ancien de la base n'est plus rechargé par-dessus celle importée.
 - **Indonésien** : beaucoup de messages avec un nombre ou un nom affichaient la traduction d'un autre message. Corrigé.
+- **Création d'une nouvelle map** : « Accès refusé » pouvait arrêter la création quand un autre éditeur était ouvert sur le même jeu (il gardait `update3.pak` ouvert). L'éditeur ne bloque plus les fichiers du jeu qu'il lit ; si c'est shadPS4 qui garde le fichier ouvert, un message clair le dit.
 
 ### Nouveautés de la v0.9
 

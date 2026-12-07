@@ -643,7 +643,7 @@ def create(archives, src, n=None, display=None, out_dir=None, progress=None, ove
                                progress=progress if extra is not None else None,
                                compact=files is not None and extra is files)
         try:
-            os.replace(out + '.tmp', out)
+            pak_tool.replace_file(out + '.tmp', out)
         except PermissionError:
             raise RuntimeError(f'{dst} est ouverte par un autre programme (editeur sur le port 8765, jeu) : '
                                'ferme-le puis relance la commande') from None
