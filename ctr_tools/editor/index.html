@@ -833,7 +833,6 @@
     <div data-only="race">
     <label title="Boîtes rouges : un kart qui y entre réapparaît. Clique une zone pour la déplacer (W), la redimensionner (R) ou la supprimer (Suppr)">
      <input type="checkbox" id="fzvis" checked> Voir les zones de chute <span id="fzcount" class="cnt"></span></label>
-    <button id="fzadd" style="margin:2px 0 4px" title="Ajoute une zone de chute au centre de la vue ; à l'enregistrement elle est rattachée aux points de réapparition qui la précèdent sur le parcours">+ Zone de chute</button>
     <label title="Disques turquoise (flèche = sens du kart à la réapparition) ; en jaune : ceux de la zone de chute sélectionnée">
      <input type="checkbox" id="rpvis" checked> Voir les points de réapparition <span id="rpcount" class="cnt"></span></label>
    </div>
@@ -1836,9 +1835,14 @@ function renderFallMarkers() {
   fallZones.forEach((z, i) => {
     if (z.deleted) return;
     const sel = selected?.kind === 'fallZone' && selected.index === i, d = z.dims;
+    // dessinee par-dessus le sol (2026-12-05) : une zone ajoutee a la main, a moitie dans le sol, paraissait brune sur l'herbe,
+    // celles du calcul (dans le vide) roses -> « pas de la meme couleur » ; meme rendu pour toutes, ou qu'elles soient
     const m = new THREE.Mesh(new THREE.BoxGeometry(d[0], d[1], d[2]),
-      new THREE.MeshBasicMaterial({ color: sel ? 0xffe27a : 0xff3355, transparent: true, opacity: sel ? 0.28 : 0.12, depthWrite: false }));
-    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: sel ? 0xffe27a : 0xff5577 })));
+      new THREE.MeshBasicMaterial({ color: sel ? 0xffe27a : 0xff3355, transparent: true, opacity: sel ? 0.28 : 0.16, depthWrite: false, depthTest: false }));
+    m.renderOrder = 8;
+    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: sel ? 0xffe27a : 0xff5577, depthTest: false }));
+    edge.renderOrder = 8; edge.raycast = () => {};
+    m.add(edge);
     m.position.set(...z.pos); m.rotation.z = z.yaw || 0;          // cap (2026-11-20)
     m.userData = { kind: 'fallZone', index: i, dims: [...d] };
     fallGroup.add(m);
@@ -1876,7 +1880,7 @@ function renderFallSelection(valuesOnly) {
       (rattachement fait à l'enregistrement). Place-la sous le vide ou le trou, pas sur la route.</div>`
       : `<div class="inssub">Un kart qui entre dans cette boîte réapparaît à l'un de ces points :
       ${z.points.map(esc).join(', ') || '—'}. Si un raccourci passe dedans, réduis-la ou supprime-la.
-      Déplacée, elle est rattachée de nouveau aux points qui la précèdent.</div>`)
+      ${(z.name || '').startsWith('Respawn_Trigger_manual') ? 'Déplacée, elle est rattachée de nouveau aux points qui la précèdent.' : ''}</div>`)
     + insBlock('Position', insXYZ + row('pos', 'Centre (po)', z.pos, v => v.toFixed(0)) + row('dims', 'Taille (m)', z.dims, m) + row('yaw', 'Cap (°)', [z.yaw || 0], v => Math.round(v * 180 / Math.PI)))
     + insBlock('Outil', '<div class="grid3"><button data-g="translate">Déplacer<kbd>W</kbd></button><button data-g="rotate">Tourner<kbd>E</kbd></button><button data-g="scale">Taille<kbd>R</kbd></button></div>')
     + insBlock('Actions', '<div class="grid2"><button id="fzfocus">Centrer la vue</button><button id="fzdel" class="danger">Supprimer<kbd>Suppr</kbd></button></div>');
@@ -1890,7 +1894,6 @@ function renderFallSelection(valuesOnly) {
   $('fzfocus').onclick = () => focusOn(z.pos);
   $('fzdel').onclick = () => deleteFallZone(selected.index);
 }
-$('fzadd').onclick = () => addFallZoneAtView();
 $('fzvis').onchange = () => { if (!$('fzvis').checked && selected?.kind === 'fallZone') select(null); renderFallMarkers(); };
 // ---- zones camera (2026-11-12) : sur une paroi roulable (sol « Driving wall ») a plus de 90 deg ou a l'envers, la
 // camera du kart se perdait. Boite ou le kart passe en camera « tunnel » (entite TunnelCam de Sewer Speedway copiee
@@ -10959,6 +10962,7 @@ const MENUS = [
     { label: '🏎 Essayer la piste (conduire)', run: clickId('drivebtn') },
     { label: '📷 Carte postale (image de la piste)…', run: () => openPostcard() },
     { label: '⟳ Actualiser la vue', run: clickId('refresh3d') },
+    { label: '🩺 Rechercher les conflits de la map…', run: () => checkConflicts(true) },
     { label: '🗺 Parcours vu de dessus', only: 'race', enabled: () => !!lastRoute,
       run: () => showRoutePreview(lastRoute.r, lastRoute.source, lastRoute.opt) },
     '-',
@@ -12140,6 +12144,49 @@ function openSkyImage() {
   q('sihz').oninput = () => { horizon = +q('sihz').value / 100; q('sihzv').textContent = q('sihz').value + ' %'; clearTimeout(ht); ht = setTimeout(refresh, 300); };
   q('sino').onclick = () => ov.remove();
 }
+// Conflits de la map (2026-12-07, demande : « un check de conflit qui liste les problemes a l'ouverture d'une map et propose
+// de les corriger ») : ancienne generation restee sous la nouvelle (eau / sol en jeu caches dans l'editeur), decor en double,
+// objets superposes, plaques de booster au nom commun, modeles introuvables. La correction agit sur la map telle qu'elle est
+// (elements supprimes), sans dependre de l'historique ; une copie « Annuler » est faite avant. A l'ouverture : une fois par
+// piste et par session (« Plus tard ») ; menu Piste › Rechercher les conflits : toujours.
+const conflictsSeen = new Set();
+async function checkConflicts(manual = false) {
+  const trk = track;
+  if (!manual && conflictsSeen.has(trk)) return;
+  let r;
+  try { r = await api('/api/conflicts?track=' + encodeURIComponent(trk)); } catch (e) { if (manual) status('Erreur : ' + e.message, 'err'); return; }
+  if (trk !== track) return;                               // autre piste choisie entre-temps
+  conflictsSeen.add(trk);
+  if (!r.conflicts.length) { if (manual) status('Aucun conflit trouvé sur cette map', 'ok'); return; }
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;background:#0009;z-index:10;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML = `<div class="card" style="max-width:620px;width:100%;max-height:85vh;overflow:auto;background:var(--panel);border:1px solid var(--line)">
+    <div style="margin-bottom:6px"><b>🩺 Conflits trouvés sur cette map</b></div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:10px">Coche ce qu'il faut corriger : les éléments en cause sont supprimés de la map
+      telle qu'elle est (pas besoin de l'historique). Une copie est faite avant (« ↶ Annuler » possible). Réinstalle ensuite la piste.</div>
+    ${r.conflicts.map((c, i) => `<label style="display:block;border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px">
+      <input type="checkbox" data-cf="${esc(c.id)}" checked> <b>${esc(c.title)}</b>
+      <div style="font-size:12px;color:var(--muted);margin:4px 0 0 22px">${esc(c.detail)}</div>
+      ${c.sample?.length ? `<div style="font-size:11px;color:var(--muted);margin:4px 0 0 22px">${c.sample.map(esc).join(', ')}${c.count > c.sample.length ? ` … (+${c.count - c.sample.length})` : ''}</div>` : ''}
+      <div style="font-size:12px;margin:4px 0 0 22px">→ <span>${esc(c.fix)}</span></div></label>`).join('')}
+    <div class="btns" style="justify-content:flex-end;margin-top:6px"><button id="cfno">Plus tard</button><button id="cfyes" class="primary">Corriger la sélection</button></div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector('#cfno').onclick = () => ov.remove();
+  ov.querySelector('#cfyes').onclick = async () => {
+    const ids = [...ov.querySelectorAll('[data-cf]')].filter(x => x.checked).map(x => x.dataset.cf);
+    ov.remove();
+    if (!ids.length) return;
+    // a l'ouverture, « non enregistre » ne vient que des ajustements automatiques du chargement (boosters remis au sol), refaits
+    // au rechargement : pas de question ; depuis le menu, l'utilisateur a pu modifier la map
+    if (manual && dirty && !(await ask('Des modifications ne sont pas enregistrées : elles seront perdues. Corriger quand même ?'))) return;
+    try {
+      const f = await api('/api/conflicts_fix', { track: trk, ids });
+      await loadTrack(trk, true); await loadDecor(true);
+      const tt = window.CTR_I18N?.t || (x => x);
+      status('Conflits corrigés — ' + f.report.map(tt).join(' · ') + ' — enregistre puis réinstalle la piste', 'ok');
+    } catch (e) { status('Erreur : ' + e.message, 'err'); }
+  };
+}
 // Chutes et reapparitions : d'apres le parcours ENREGISTRE ; enregistre aussitot (annulable), puis recharge.
 async function openFalls() {
   if (dirty && !(await ask('Le parcours a des modifications non enregistrées : le calcul porte sur la dernière version enregistrée. Continuer ?'))) return;
@@ -12476,6 +12523,7 @@ $('track').onchange = async e => {
   loadAmbiancePreview();
   await loadDecor();
   if (wasCreating) await openCreator();
+  checkConflicts();                                       // conflits de la map (fenetre si besoin)
 };
 addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 // « Actualiser la vue » : piste et decor relus depuis le serveur (caches de modeles et de textures vides), camera gardee
@@ -12500,6 +12548,7 @@ const tracks = await api('/api/tracks');
 $('track').innerHTML = tracks.map(t => `<option ${t === 'T111_Crash_Cove' ? 'selected' : ''}>${t}</option>`).join('');
 await loadTrack(tracks.includes('T111_Crash_Cove') ? 'T111_Crash_Cove' : tracks[0]);
 await loadDecor();
+checkConflicts();
 api('/api/menu_layout').then(d => labelTracks(d.tracks)).catch(() => {});   // noms des pistes creees
 resize();
 loadAmbiancePreview();

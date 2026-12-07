@@ -6039,6 +6039,12 @@ export function initCreator(ctx) {
     $('crkit').innerHTML = (info.order || Object.keys(info.kits)).map(k => [k, info.kits[k]]).map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
     let draft = null;
     try { draft = JSON.parse(localStorage.getItem('ctr_creator_' + trk) || 'null'); } catch (e) { /* sans importance */ }
+    // base importee d'un pack (2026-12-05) : le brouillon de ce navigateur est celui de l'ANCIENNE base de la piste cible ;
+    // il l'emportait (outils de la Creation sur l'ancienne route / l'ancien relief, la generation suivante effacait l'import)
+    if (draft && info.saved?.imported_at && (draft.at || 0) < info.saved.imported_at) {
+      draft = null;
+      try { localStorage.removeItem('ctr_creator_' + trk); } catch (e) { /* sans importance */ }
+    }
     // copie du brouillon sur le serveur (« Enregistrer ») : prise si ce navigateur n'en a pas, ou une plus ancienne
     if (info.draft?.points && (!draft || (info.draft.at || 0) > (draft.at || 0))) draft = info.draft;
     // brouillon sans route mais avec son kart (place ou route supprimee) : il l'emporte sur la derniere piste generee

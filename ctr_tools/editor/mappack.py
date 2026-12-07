@@ -166,6 +166,46 @@ def _is_generated(label):
     return str(label or '').startswith(GEN_LABEL)
 
 
+GEN_MODEL = 'createur_creator'    # modeles du sol / de la route generes (Createur_CreatorRoad, Createur_CreatorGround01_...)
+STALE_DIST = 40.0                 # pouces : copie du decor seme posee au meme endroit (doublon exact, a 1 m pres)
+
+
+def drop_stale_creation(mp):
+    """Copie perimee de la piste generee retiree de la map (2026-12-05, zip T908 « l'import fait n'importe quoi ») : une
+    map importee d'un pack d'avant la 0.9 (sol non marque genere, decor seme sans etiquette) puis regeneree gardait
+    l'ancienne copie sous la nouvelle -> route, sol et ~2700 objets en double, collision trop lourde. Seulement si la map a
+    une base et une generation marquee : modeles « Createur_Creator… » non marques et objets du jeu sans etiquette au meme
+    endroit qu'un objet seme (meme modele). -> (modeles, objets) retires."""
+    models = mp.get('models') or {}
+    if not mp.get('creator') or not any(v.get('generated') for v in models.values()):
+        return 0, 0
+    stale = {k for k, v in models.items() if not v.get('generated') and os.path.basename(k).lower().startswith(GEN_MODEL)}
+    sown = {}
+    for o in mp.get('objects') or []:
+        if o['kind'] == 'library' and o.get('tag') == 'creator':
+            sown.setdefault(os.path.basename(o['model']).lower(), []).append(o['pos'])
+    sown = {k: np.asarray(v, float) for k, v in sown.items()}
+    keep, n_lib = [], 0
+    for o in mp.get('objects') or []:
+        if o['kind'] == 'model' and o['model'] in stale:
+            continue
+        if o['kind'] == 'library' and not o.get('tag'):
+            P = sown.get(os.path.basename(o['model']).lower())
+            if P is not None and float(np.min(np.linalg.norm(P - np.asarray(o['pos'], float), axis=1))) < STALE_DIST:
+                n_lib += 1
+                continue
+        keep.append(o)
+    mp['objects'] = keep
+    for k in stale:
+        models.pop(k, None)
+    return len(stale), n_lib
+
+
+def _stale_report(n_mod, n_lib):
+    return (f'copie périmée de la piste générée écartée (ancien import resté sous la nouvelle génération) : '
+            f'{n_mod} modèle(s) de sol / route, {n_lib} objet(s) du décor en double')
+
+
 def _export_creator(track, zf, folder, mp):
     """Base de la Creation (trace, relief, peinture, eau, decor seme : creator.json) dans le pack (2026-12-02, demande :
     « quand j'importe un zip, je dois pouvoir utiliser les outils relief, peinture et decor »)."""
@@ -184,7 +224,11 @@ def _import_creator(zf, folder, track, mp, report):
         if os.path.exists(p):
             os.replace(p, p + '.avant_import')
     if mp.get('creator'):
-        open(S.creator_path(track), 'wb').write(zf.read(f"{folder}/{mp['creator']}"))
+        base = json.loads(zf.read(f"{folder}/{mp['creator']}"))
+        # brouillon du navigateur plus ancien que l'import : celui de l'ancienne base de la cible, ecarte par la page (creator.js)
+        base['imported_at'] = int(time.time() * 1000)
+        with open(S.creator_path(track), 'w') as f:
+            f.write(json.dumps(base, separators=(',', ':')))
         report.append('base de la Création reprise : outils Route, Relief, Peinture et Décor utilisables')
 
 
@@ -243,6 +287,13 @@ def export_track(track, zf, folder):
     mp['objects'] = objects
     mp['originals'] = originals                            # rejoue seulement sur la meme piste (memes objets)
     _export_creator(track, zf, folder, mp)
+    tmp = {'creator': mp.get('creator'), 'objects': objects,
+           'models': {l: {'generated': _is_generated((reg.get(l) or {}).get('import'))} for l in used_models}}
+    stale = drop_stale_creation(tmp)
+    if any(stale):
+        objects = mp['objects'] = tmp['objects']
+        used_models = set(tmp['models'])
+        report.append(_stale_report(*stale))
 
     # modeles importes : maillage en OBJ ; materiau = image importee, materiau du jeu (nom) ou gabarit
     mp['models'], textures = {}, {}
@@ -490,6 +541,11 @@ def _place_decor(track, zf, folder, mp, report):
     from decor import DecorFile
     from model_build import build_model, complete_mesh
     import library
+    stale = drop_stale_creation(mp)                        # pack exporte en 0.9 avant cette correction
+    if any(stale):
+        report.append(_stale_report(*stale))
+        used = {t for v in (mp.get('models') or {}).values() for t in [v.get('texture')] if t}
+        mp['textures'] = {k: v for k, v in (mp.get('textures') or {}).items() if k in used}
     # textures
     tex_mat = {}
     for name, t in (mp.get('textures') or {}).items():
@@ -585,7 +641,8 @@ def _place_decor(track, zf, folder, mp, report):
     if lib_missing:
         report.append(f'{lib_missing} objet(s) du jeu introuvables dans tes archives : ignorés')
     if mp.get('road'):
-        json.dump({'objects': [{'file': art, 'name': names.get(n, n)} for n in mp['road']]},
+        json.dump({'objects': [{'file': art, 'name': names.get(n, n)} for n in mp['road']
+                               if n in names or not n.lower().startswith(GEN_MODEL)]},    # route d'une copie perimee : ecartee
                   open(S.road_source_path(track), 'w'), indent=1)
     report.append(f'décor : {len(created)} objet(s), {len(model_map)} modèle(s), {len(tex_mat)} texture(s)')
     return names

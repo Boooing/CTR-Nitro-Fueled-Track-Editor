@@ -10,7 +10,21 @@ Import your own map (OBJ / COLLADA / glTF) or **build one from scratch in the ed
 
 ---
 
-## What's new in v0.9
+## What's new in v0.9.1
+
+### Map check when opening a map
+- When you open a map, the editor now looks for problems that old versions or old packs could leave behind, and lists them with a box to tick for each one: an **old generation left under the new one** (ground, road or water that shows in game but is hidden in the editor), **sown scenery doubled** (an old copy of the sown scenery at exactly the same spots), **stacked objects** (same model, position, rotation and size), **booster plates with a shared name** and **missing models**.
+- **Fix the selection** removes the elements involved from the map as it is now: it works even after importing an old zip, without needing the history. A copy is still made first (↶ Undo possible). Then save and reinstall the track.
+- Also in *Track › 🩺 Check the map for conflicts…*.
+
+### Fixes
+- **Booster plates**: the plates fitted to the road had the same file name on every track, so working on one track could distort or delete the plates of another. Each track now has its own plates; the existing ones are repaired automatically when the editor starts (reinstall the tracks that have fitted boosters).
+- **Fall zones**: moving a fall zone of the game that has no respawn list stopped the whole save. Moving the original fall zones no longer links them again to other respawn points (only the zones you added are linked). Added zones have the same color as the automatic ones and stay visible through the ground.
+- **+ Fall zone** is now only in *Add* (removed from *View*).
+- **Map pack import (.zip)**: importing a pack no longer leaves an old generation of the map under the new one, and an older unsaved draft of the base is no longer reloaded over the imported one.
+- **Indonesian**: many messages with a number or a name showed the translation of another message. Fixed.
+
+## What was new in v0.9
 
 ### Drive your track in the editor
 - **▶ Test** now asks where to test: **start shadPS4** (as before: install, launch, race) or **test in the editor**, right away and without installing.
@@ -466,6 +480,20 @@ Third-party: [three.js](https://threejs.org) (MIT, `ctr_tools/editor/vendor/thre
 Importe ta map (OBJ / COLLADA / glTF) ou **construis-la de zéro dans l'éditeur**, transforme-la en course jouable en quelques clics et ajoute-la au jeu comme **nouvelle piste** ou à la place d'une piste existante : IA, caisses, boosters, réapparitions, mini-carte, images de menu, ta propre musique, lumières et même téléporteurs.
 
 Ce dossier contient l'éditeur seul. **CTR Track Installer**, l'appli à part pour les joueurs, n'en fait pas partie.
+
+### Nouveautés de la v0.9.1
+
+#### Contrôle de la map à l'ouverture
+- À l'ouverture d'une map, l'éditeur cherche les problèmes que d'anciennes versions ou d'anciens packs ont pu laisser, et les liste avec une case à cocher pour chacun : **ancienne génération restée sous la nouvelle** (sol, route ou eau visibles en jeu mais cachés dans l'éditeur), **décor semé en double** (ancienne copie du décor semé exactement aux mêmes endroits), **objets superposés** (même modèle, position, rotation et taille), **plaques de booster au nom commun** et **modèles introuvables**.
+- **Corriger la sélection** retire les éléments en cause de la map telle qu'elle est : ça marche même après l'import d'un vieux zip, sans avoir besoin de l'historique. Une copie est quand même faite avant (↶ Annuler possible). Enregistre puis réinstalle la piste.
+- Aussi dans *Piste › 🩺 Rechercher les conflits de la map…*.
+
+#### Corrections
+- **Plaques de booster** : les plaques moulées sur la route avaient le même nom de fichier sur toutes les pistes, donc travailler sur une piste pouvait déformer ou supprimer les plaques d'une autre. Chaque piste a maintenant ses propres plaques ; celles qui existent sont réparées automatiquement au démarrage de l'éditeur (réinstalle les pistes qui ont des boosters moulés).
+- **Zones de chute** : déplacer une zone de chute du jeu sans liste de réapparition faisait échouer tout l'enregistrement. Déplacer les zones de chute d'origine ne les rattache plus à d'autres points de réapparition (seules les zones que tu as ajoutées sont rattachées). Les zones ajoutées ont la même couleur que les automatiques et restent visibles à travers le sol.
+- **+ Zone de chute** est maintenant seulement dans *Ajouter* (retiré d'*Affichage*).
+- **Import d'un pack de maps (.zip)** : importer un pack ne laisse plus une ancienne génération de la map sous la nouvelle, et un brouillon plus ancien de la base n'est plus rechargé par-dessus celle importée.
+- **Indonésien** : beaucoup de messages avec un nombre ou un nom affichaient la traduction d'un autre message. Corrigé.
 
 ### Nouveautés de la v0.9
 

@@ -368,6 +368,10 @@ def _link_fall_zone(dz, ent, names, ns):
     if rt is None:                                     # objet du meme nom qui n'est pas une zone (sous-objet du clone)
         return False
     lst = dz.deref(rt + _field(dz, 'CRespawnTriggerComponentData', '_respawnPoints'))
+    if lst is None:
+        # zone du jeu sans liste (pointeur nul, 2026-12-07 : l'enregistrement entier plantait quand on la deplacait) :
+        # laissee telle quelle (le jeu la gere ainsi)
+        return False
     dz.set_handle_list(lst, [(n, ns) for n in names])
     return True
 
@@ -441,9 +445,15 @@ def write_fall_zones(track, zones):
         _set_zone_yaw(dz, ent, z.get('yaw'))
         if not z.get('new'):
             moved += 1
-        if order and (was is None or math.dist(was[:2], pos[:2]) > 1.0):
-            _link_fall_zone(dz, ent, _zone_points_for(order, pos), ns)
-            linked += 1
+        # rattachement : zones ajoutees a la main seulement (2026-12-07) ; les zones du jeu et celles du calcul gardent
+        # leurs points comme en 0.8.9 (deplacer une zone d'origine changeait ou le kart reapparait)
+        manual = z.get('new') or str(z.get('name') or '').startswith(FALL_MANUAL)
+        if manual and order and (was is None or math.dist(was[:2], pos[:2]) > 1.0):
+            try:
+                if _link_fall_zone(dz, ent, _zone_points_for(order, pos), ns):
+                    linked += 1
+            except Exception:  # noqa: BLE001 - le rattachement ne doit jamais faire echouer l'enregistrement
+                traceback.print_exc()
     if added:
         safe_compact(track, logical, dz)
     open(saved_path(logical), 'wb').write(dz.to_bytes())
@@ -1876,7 +1886,8 @@ def boost_colors(track):
 
 
 def boost_color_of_model(model):
-    base = re.sub(r'_fit\d+$', '', os.path.basename((model or '').replace('\\', '/'))[:-4].lower())   # plaque moulee
+    # plaque moulee : « _FitNNN » et code de la piste (« _T934 », depuis le 2026-12-07) retires
+    base = re.sub(r'(_t\d+)?_fit\d+$', '', os.path.basename((model or '').replace('\\', '/'))[:-4].lower())
     if base == 'boostpadsuper':
         return 'bleu'
     if base.startswith('boostpad_') and base[9:] in BOOST_COLORS:
@@ -6432,8 +6443,33 @@ BOOST_FIT_RE = re.compile(r'_fit\d+$', re.I)
 
 
 def is_boost_pad_model(model):
-    """Modele de plaque de booster (plate ou moulee) ?"""
-    return bool(re.search(r'\\boostpad(super|_[a-z]+)?(_fit\d+)?\.igb$', (model or '').lower()))
+    """Modele de plaque de booster (plate ou moulee ; moulee : avec le code de sa piste depuis le 2026-12-07) ?"""
+    return bool(re.search(r'\\boostpad(super|_[a-z]+)?(_t\d+)?(_fit\d+)?\.igb$', (model or '').lower()))
+
+
+# plaques moulees nommees sans leur piste (avant le 2026-12-07) : « BoostPad_Fit001 » d'une piste et celui d'une autre
+# etaient le MEME fichier (dossier commun out/editor/models) -> la derniere piste enregistree imposait sa forme aux autres,
+# ou supprimait le fichier (_drop_unused_fit_models) : plaques deformees ou absentes sur les autres pistes
+OLD_FIT_RE = re.compile(r'^boostpad(super|_[a-z]+)?_fit(\d+)$', re.I)
+
+
+def _track_tag(track):
+    """Code court de la piste pour les noms de modeles qui lui sont propres (« T934 »)."""
+    m = re.match(r't\d+', track, re.I)
+    return m.group(0).upper() if m else _clean_name(track, 'Piste')[:12]
+
+
+def models_of_other_tracks(track):
+    """Noms de fichier (minuscules) des modeles enregistres par les AUTRES pistes : dossier out/editor/models commun, un
+    fichier qu'une autre piste utilise encore ne doit pas etre supprime."""
+    used = set()
+    for f in os.listdir(OUT_DIR) if os.path.isdir(OUT_DIR) else []:
+        if f.endswith('_custom_models.json') and f != f'{track}_custom_models.json':
+            try:
+                used |= {os.path.basename(k).lower() for k in json.load(open(os.path.join(OUT_DIR, f), encoding='utf-8'))}
+            except (OSError, ValueError):
+                pass
+    return used
 
 
 def _boost_fit_heights(ground, pos, euler, scale):
@@ -6470,8 +6506,9 @@ def _boost_fit_heights(ground, pos, euler, scale):
 
 
 def _boost_fit_model(track, color, k, fit, scale):
-    """Modele moule « <base>_FitNNN » (cree ou remplace si sa grille a change) -> chemin logique."""
-    base = f'{boost_base(color)}_Fit{k:03d}'
+    """Modele moule « <base>_<piste>_FitNNN » (cree ou remplace si sa grille a change) -> chemin logique. Code de la
+    piste dans le nom (2026-12-07) : sans lui, toutes les pistes partageaient « BoostPad_Fit001 » (voir OLD_FIT_RE)."""
+    base = f'{boost_base(color)}_{_track_tag(track)}_Fit{k:03d}'
     logical = f'models/{CUSTOM_DIR}/{base}.igz'
     reg = custom_models(track)
     sig = [BOOST_MODEL_VERSION, fit[0], fit[1], fit[2], [round(abs(scale[0]), 4), round(abs(scale[1]), 4)]]
@@ -6523,14 +6560,93 @@ def _drop_unused_fit_models(track, keep):
     """Modeles moules de plaques qui ne servent plus (moins de boosters, autre couleur) : retires du registre."""
     reg = custom_models(track)
     gone = [k for k, v in reg.items() if v.get('fit') and k not in keep and BOOST_FIT_RE.search(k[:-4])]
+    others = models_of_other_tracks(track) if gone else set()
     for k in gone:
         reg.pop(k, None)
+        if os.path.basename(k).lower() in others:      # ancien nom commun : encore utilise par une autre piste
+            continue
         try:
             os.remove(custom_model_path(k))
         except OSError:
             pass
     if gone:
         save_custom_models(track, reg)
+
+
+def repair_shared_fit_models(track):
+    """Plaques moulees de la piste encore sous un ancien nom commun (OLD_FIT_RE) : refaites sous un nom propre a la piste
+    depuis la grille gardee dans SON registre (le fichier commun a pu etre reecrit par une autre piste ou supprime), objets
+    du decor relies au nouveau modele. -> nombre de plaques refaites (0 : rien a faire)."""
+    reg = custom_models(track)
+    old = {}
+    for logical, info in reg.items():
+        m = OLD_FIT_RE.match(os.path.basename(logical)[:-4])
+        sig = info.get('fit')
+        if not m or not isinstance(sig, list) or len(sig) != 5:
+            continue
+        sub = (m.group(1) or '').lower()
+        color = 'bleu' if sub == 'super' else (sub[1:] if sub else 'orange')
+        n, mm, H, scale = sig[1], sig[2], sig[3], sig[4]
+        old[logical.lower()] = _boost_fit_model(track, color, int(m.group(2)), (n, mm, H), scale)
+    if not old:
+        return 0
+    for art in art_files(track):
+        df = DecorFile(base_file(track, art)[0])
+        links = load_links(track)                      # relus a chaque fichier : write_art renumerote et les reecrit
+        changed = False
+        for o in df.objects():
+            new = old.get(model_logical_path(o['model']).lower())
+            if new is None:
+                continue
+            df.set_model(o['id'], 'models:\\' + new.split('/', 1)[1][:-4].replace('/', '\\') + '.igb')
+            lk = links.setdefault(art, {}).get(str(o['id']))
+            if isinstance(lk, dict):
+                lk['custom'] = new
+            else:
+                links[art][str(o['id'])] = {'custom': new, 'surface': 'none'}
+            changed = True
+        if changed:
+            save_links(track, links)                   # avant write_art (comme sync_boost_visuals)
+            write_art(track, art, df)
+    reg = custom_models(track)
+    others = models_of_other_tracks(track)
+    for logical in [k for k in reg if k.lower() in old]:
+        del reg[logical]
+        if os.path.basename(logical).lower() not in others and os.path.exists(custom_model_path(logical)):
+            os.remove(custom_model_path(logical))
+    save_custom_models(track, reg)
+    for cache in (_model_cache, _preview_cache, _visual_cache):
+        cache.clear()
+    return len(old)
+
+
+def repair_all_shared_fit_models():
+    """Au demarrage : plaques moulees des pistes sous un ancien nom commun refaites (repair_shared_fit_models), avec une
+    entree d'historique par piste (« Annuler » possible). -> {piste: nombre}."""
+    done = {}
+    if not ARCHIVES or not os.path.isdir(OUT_DIR):
+        return done
+    for f in sorted(os.listdir(OUT_DIR)):
+        if not f.endswith('_custom_models.json'):
+            continue
+        track = f[:-len('_custom_models.json')]
+        try:
+            reg = custom_models(track)
+            if not any(OLD_FIT_RE.match(os.path.basename(k)[:-4]) and v.get('fit') for k, v in reg.items()):
+                continue
+            if track not in list_tracks():
+                continue
+            with WRITE_LOCK:
+                n = with_history(track, 'plaques de booster refaites (nom propre à la piste)',
+                                 lambda: repair_shared_fit_models(track))
+            if n:
+                done[track] = n
+        except Exception:  # noqa: BLE001 - ne doit pas empecher l'editeur de demarrer
+            traceback.print_exc()
+    if done:
+        print('[plaques de booster]', ', '.join(f'{t} : {n}' for t, n in done.items()),
+              '— réinstalle ces pistes pour les avoir en jeu', flush=True)
+    return done
 
 
 def sync_boost_visuals(track, boosts, measure=True):
@@ -7264,8 +7380,10 @@ def apply_light(req):
         used = {lk['custom'] for _, _, lk in _imported_objects(track)}
         models = custom_models(track)
         gone = [k for k in models if k not in used]
+        others = models_of_other_tracks(track) if gone else set()
         for k in gone:
-            if os.path.exists(custom_model_path(k)):
+            # fichier commun encore utilise par une autre piste (plaque BoostPad...) : seulement retire du registre
+            if os.path.basename(k).lower() not in others and os.path.exists(custom_model_path(k)):
                 os.remove(custom_model_path(k))
             del models[k]
             for cache in (_model_cache, _preview_cache, _visual_cache):
@@ -10929,6 +11047,7 @@ def creator_props_apply(req):
                     not (len(old) and float(np.min(np.hypot(old[:, 0] - mx, old[:, 1] - my))) < 2.0):
                 return {'ok': False, 'reason': f'un nouvel objet est dans la partie de la carte retirée (à plus de {trim} m de la route)'}
     uids = creator_prop_uids(props)
+    stale = creator_stale_cleanup(track)
     progress.step('objets posés sur le sol', 0.1)
     items, dropped = track_creator.props_items(kit, props, gnd, kit_prop_dims)
     n_on_road = sum(1 for it in items if it.get('on_road'))
@@ -10937,11 +11056,249 @@ def creator_props_apply(req):
     saved['props'] = props
     json.dump(saved, open(creator_path(track), 'w'))
     return {'ok': True, 'uids': uids,
-            'report': [f"décor appliqué : {sown['placed']} objet(s) posé(s)"
+            'report': stale + [f"décor appliqué : {sown['placed']} objet(s) posé(s)"
                        + (f", {sown['looks']} gardant leur couleur / forme de l'Édition" if sown.get('looks') else '')
                        + (f", {dropped} trop près de la route, sur une falaise ou dans l'eau (écarté(s))" if dropped else '')
                        + (f" — ATTENTION {n_on_road} objet(s) retouché(s) dans Édition touchent la route (gardés)" if n_on_road else ''),
                        'collision recalculée à « Enregistrer »' if collision_pending(track) else '']}
+
+
+def creator_stale_cleanup(track):
+    """Copie perimee d'une generation (2026-12-05, zip T908) : map importee d'un pack d'avant la 0.9 puis regeneree -> sol
+    et route importes sans le lot « Createur — » et decor seme sans etiquette restaient sous la nouvelle generation (tout en
+    double). Avant de generer : ces modeles rejoignent le lot de la generation (retires avec elle), et les objets du jeu
+    sans etiquette poses au meme endroit qu'un objet seme (meme modele) sont supprimes. -> rapport."""
+    report = []
+    reg, gen = custom_models(track), os.path.splitext(track_creator.OBJ_NAME)[0] + ' —'
+    old = [l for l, i in reg.items() if os.path.basename(l).lower().startswith(mappack.GEN_MODEL)
+           and not _import_label(i).startswith(gen)]
+    for l in old:
+        reg[l]['import'] = f'{gen} ancien import'
+    if old:
+        save_custom_models(track, reg)
+        report.append(f'{len(old)} modèle(s) de sol / route d\'un ancien import rattaché(s) à la génération (remplacés)')
+    art = main_art(track)
+    links = load_links(track)
+    fl = links.get(art, {})
+    if not any(isinstance(lk, dict) and lk.get('tag') == 'creator' for lk in fl.values()):
+        return report
+    df = DecorFile(base_file(track, art)[0])
+    objs = {str(o['id']): o for o in df.objects()}
+    sown = defaultdict(list)
+    for oid, lk in fl.items():
+        if isinstance(lk, dict) and lk.get('tag') == 'creator' and oid in objs:
+            sown[os.path.basename(lk['custom']).lower()].append(objs[oid]['pos'])
+    sown = {k: np.asarray(v, float) for k, v in sown.items()}
+    dup = []
+    for oid, lk in fl.items():
+        if isinstance(lk, dict) and lk.get('library') and not lk.get('tag') and oid in objs:
+            P = sown.get(os.path.basename(lk['custom']).lower())
+            if P is not None and float(np.min(np.linalg.norm(P - np.asarray(objs[oid]['pos'], float), axis=1))) < mappack.STALE_DIST:
+                dup.append(oid)
+    if dup:
+        df.delete_many([int(o) for o in dup])
+        for o in dup:
+            fl.pop(o, None)
+        save_links(track, links)
+        write_art(track, art, df)
+        report.append(f'{len(dup)} objet(s) du décor en double (ancien import sous le décor semé) supprimé(s)')
+    return report
+
+
+# -- controle des conflits a l'ouverture d'une map (2026-12-07, demande : « un check de conflit qui liste les problemes de
+# ce type a l'ouverture d'une map et propose de les corriger ») ----------------------------------------------------------
+# Problemes vus chez des utilisateurs : copie perimee d'une generation restee sous la nouvelle (eau / sol / route en jeu,
+# caches dans l'editeur), decor seme en double, objets exactement superposes, plaques de booster au nom commun a toutes
+# les pistes, objets dont le modele importe n'existe plus. map_conflicts ne fait que lire ; fix_conflicts corrige ceux
+# choisis (avec historique : « Annuler » possible).
+CONFLICT_SAMPLE = 8                # objets cites par probleme (le reste est compte)
+
+
+def _conflict_scan(track):
+    """-> {id: {objects: [(fichier _Art, id)], models: [chemins logiques], ...}} (vide : rien a signaler)."""
+    reg, links = custom_models(track), load_links(track)
+    gen = os.path.splitext(track_creator.OBJ_NAME)[0] + ' —'
+    added = []
+    for art in art_files(track):
+        orig = original_ids(track, art)
+        fl = links.get(art, {})
+        for o in DecorFile(base_file(track, art)[0]).objects():
+            if o['id'] not in orig:
+                added.append((art, o, fl.get(str(o['id']))))
+    found = {}
+    # 1. copie perimee d'une generation : modeles « Createur_Creator... » hors du lot de la derniere generation posee
+    placed, stale = defaultdict(list), []
+    for art, o, lk in added:
+        if not isinstance(lk, dict) or lk.get('library') or 'custom' not in lk:
+            continue
+        logical = lk['custom']
+        if not os.path.basename(logical).lower().startswith(mappack.GEN_MODEL):
+            continue
+        label = _import_label(reg[logical]) if logical in reg else ''
+        (placed[label] if label.startswith(gen) else stale).append((art, o, logical))
+    def newest(items):
+        t = [os.path.getmtime(custom_model_path(x[2])) for x in items if os.path.exists(custom_model_path(x[2]))]
+        return max(t) if t else 0.0
+    if placed:
+        # generation marquee posee : le reste est perime ; plusieurs generations posees : la plus recente reste
+        keep = max(placed, key=lambda k: newest(placed[k]))
+        for k, items in placed.items():
+            if k != keep:
+                stale += items
+    else:
+        # AUCUNE generation marquee (map importee d'un pack d'avant la 0.9) : tout le sol vient de l'import, rien n'est
+        # perime en bloc. Seulement les pieces en double : meme nom de piece (suffixe « _N » retire) au meme endroit
+        # -> la plus recente gardee (2026-12-07 : sans cette regle, toute la map etait signalee perimee)
+        pieces = defaultdict(list)
+        for x in stale:
+            stem = re.sub(r'(_\d+)+$', '', x[1]['name'] or '').lower()
+            pieces[(stem, tuple(round(v) for v in x[1]['pos']))].append(x)
+        singles = [items[0] for items in pieces.values() if len(items) == 1]
+        stale = []
+        for items in pieces.values():
+            if len(items) > 1:
+                # la plus recente (plus d'une minute d'ecart) ; sinon (meme import) le nom sans suffixe ajoute : l'ancienne
+                # copie a recu « _4 », « _7 »... a l'import, son nom etant deja pris
+                items = sorted(items, key=lambda x: (round(newest([x]) / 60), -len(x[1]['name'] or '')))
+                stale += items[:-1]
+        # eau : la base n'en a aucune -> toute eau generee posee vient d'une ancienne generation (cas signale le 2026-12-07)
+        try:
+            base = json.load(open(creator_path(track))) if os.path.exists(creator_path(track)) else None
+        except (OSError, ValueError):
+            base = None
+        if isinstance(base, dict) and not _creator_waters(base.get('waters')):
+            stale += [x for x in singles if 'creatorwater' in os.path.basename(x[2]).lower()]
+    if stale:
+        found['stale_gen'] = {'objects': [(a, o['id']) for a, o, _ in stale], 'models': sorted({x[2] for x in stale}),
+                              'water': sum(1 for x in stale if 'water' in os.path.basename(x[2]).lower()),
+                              'names': [o['name'] for _, o, _ in stale]}
+    taken = {(a, o['id']) for a, o, _ in stale}
+    # 2. decor seme en double : objet du jeu sans etiquette au meme endroit qu'un objet seme (meme modele)
+    sown = defaultdict(list)
+    for art, o, lk in added:
+        if isinstance(lk, dict) and lk.get('tag') == 'creator':
+            sown[os.path.basename(lk['custom']).lower()].append(o['pos'])
+    sown = {k: np.asarray(v, float) for k, v in sown.items()}
+    dup = []
+    for art, o, lk in added:
+        if isinstance(lk, dict) and lk.get('library') and not lk.get('tag'):
+            P = sown.get(os.path.basename(lk['custom']).lower())
+            if P is not None and float(np.min(np.linalg.norm(P - np.asarray(o['pos'], float), axis=1))) < mappack.STALE_DIST:
+                dup.append((art, o))
+    if dup:
+        found['dup_sown'] = {'objects': [(a, o['id']) for a, o in dup], 'names': [o['name'] for _, o in dup]}
+    taken |= {(a, o['id']) for a, o in dup}
+    # 3. objets ajoutes exactement superposes (meme modele, position, rotation, taille) : le 2e et les suivants
+    seen, extra = set(), []
+    for art, o, lk in added:
+        if (art, o['id']) in taken or (o['name'] or '').startswith(BOOST_VISUAL_PREFIX):
+            continue
+        key = (model_logical_path(o['model']).lower(), tuple(round(v) for v in o['pos']),
+               tuple(round(v, 3) for v in o['euler']), tuple(round(v, 3) for v in o['scale']))
+        if key in seen:
+            extra.append((art, o))
+        else:
+            seen.add(key)
+    if extra:
+        found['dup_exact'] = {'objects': [(a, o['id']) for a, o in extra], 'names': [o['name'] for _, o in extra]}
+    # 4. plaques de booster moulees sous un ancien nom commun a toutes les pistes
+    old_fit = [k for k, v in reg.items() if OLD_FIT_RE.match(os.path.basename(k)[:-4]) and v.get('fit')]
+    if old_fit:
+        found['shared_plates'] = {'objects': [], 'models': old_fit, 'names': [os.path.basename(k)[:-4] for k in old_fit]}
+    # 5. objets dont le modele importe n'existe plus (invisibles dans l'editeur, absents de l'installation)
+    lost = [(art, o) for art, o, lk in added if isinstance(lk, dict) and 'custom' in lk and not lk.get('library')
+            and str(lk['custom']).startswith(f'models/{CUSTOM_DIR}/') and not os.path.exists(custom_model_path(lk['custom']))]
+    if lost:
+        found['missing_model'] = {'objects': [(a, o['id']) for a, o in lost], 'names': [o['name'] for _, o in lost]}
+    return found
+
+
+def map_conflicts(track):
+    """GET /api/conflicts : problemes de la map, pour la fenetre de l'ouverture. -> {track, conflicts: [{id, title,
+    detail, count, sample, fix}]}"""
+    found = _conflict_scan(track)
+    out = []
+    for cid, f in found.items():
+        n = len(f['objects']) or len(f.get('models') or [])
+        sample = f.get('names', [])[:CONFLICT_SAMPLE]
+        if cid == 'stale_gen':
+            out.append({'id': cid, 'count': n, 'sample': sample,
+                        'title': f"Ancienne génération restée sous la nouvelle : {n} objet(s)"
+                                 + (f", dont {f['water']} d'eau" if f['water'] else ''),
+                        'detail': "Sol, route ou eau d'une génération précédente (souvent un ancien import de zip) : présents en "
+                                  "jeu, mais cachés dans l'éditeur dès que la base est modifiée. La génération actuelle les remplace.",
+                        'fix': 'Retirer cette ancienne copie'})
+        elif cid == 'dup_sown':
+            out.append({'id': cid, 'count': n, 'sample': sample,
+                        'title': f'Décor semé en double : {n} objet(s)',
+                        'detail': 'Objets du jeu posés exactement au même endroit qu\'un objet du décor semé par la base '
+                                  '(ancienne copie) : doublés en jeu, collision plus lourde.',
+                        'fix': 'Retirer les doublons'})
+        elif cid == 'dup_exact':
+            out.append({'id': cid, 'count': n, 'sample': sample,
+                        'title': f'Objets superposés : {n} objet(s) en trop',
+                        'detail': 'Même modèle, même position, même rotation et même taille qu\'un autre objet : invisibles en '
+                                  'plus, mais comptent dans la collision et la mémoire.',
+                        'fix': 'Garder un exemplaire de chaque'})
+        elif cid == 'shared_plates':
+            out.append({'id': cid, 'count': n, 'sample': sample,
+                        'title': f'Plaques de booster au nom commun : {n}',
+                        'detail': 'Une autre piste pouvait déformer ou supprimer ces plaques (même fichier pour toutes les pistes).',
+                        'fix': 'Refaire les plaques pour cette piste'})
+        elif cid == 'missing_model':
+            out.append({'id': cid, 'count': n, 'sample': sample,
+                        'title': f'Modèle introuvable : {n} objet(s)',
+                        'detail': 'Le fichier du modèle importé n\'existe plus (supprimé, ou dossier out copié en partie) : '
+                                  'objets invisibles, pas installés.',
+                        'fix': 'Retirer ces objets'})
+    return {'track': track, 'conflicts': out}
+
+
+def fix_conflicts(req):
+    """POST /api/conflicts_fix {track, ids} : corrige les problemes choisis (map_conflicts). -> {report}"""
+    track, ids = req['track'], set(req.get('ids') or [])
+    found = {k: v for k, v in _conflict_scan(track).items() if k in ids}
+    report = []
+    if 'shared_plates' in found:
+        n = repair_shared_fit_models(track)
+        report.append(f'{n} plaque(s) de booster refaite(s) pour cette piste')
+    gone = defaultdict(set)
+    for cid in ('stale_gen', 'dup_sown', 'dup_exact', 'missing_model'):
+        for art, oid in (found.get(cid) or {}).get('objects') or []:
+            gone[art].add(oid)
+    removed = 0
+    for art, oids in gone.items():
+        df = DecorFile(base_file(track, art)[0])
+        links = load_links(track)
+        fl = links.get(art, {})
+        present = set(df.names)
+        df.delete_many([i for i in oids if i in present])
+        for i in oids:
+            fl.pop(str(i), None)
+        save_links(track, links)                       # avant write_art (il renumerote et reecrit les liens)
+        write_art(track, art, df)
+        removed += len(oids)
+    if 'stale_gen' in found:                           # modeles perimes : retires du registre ; fichier garde si une autre piste l'utilise
+        used = {lk['custom'] for _, _, lk in _imported_objects(track)}
+        reg, others = custom_models(track), models_of_other_tracks(track)
+        drop = [k for k in found['stale_gen']['models'] if k in reg and k not in used]
+        for k in drop:
+            del reg[k]
+            if os.path.basename(k).lower() not in others and os.path.exists(custom_model_path(k)):
+                os.remove(custom_model_path(k))
+        if drop:
+            save_custom_models(track, reg)
+    labels = {'stale_gen': 'ancienne génération', 'dup_sown': 'décor en double', 'dup_exact': 'objets superposés',
+              'missing_model': 'modèle introuvable'}
+    for cid in ('stale_gen', 'dup_sown', 'dup_exact', 'missing_model'):
+        if cid in found:
+            report.append(f"{labels[cid]} : {len(found[cid]['objects'])} objet(s) retiré(s)")
+    if removed:
+        for cache in (_model_cache, _preview_cache, _visual_cache):
+            cache.clear()
+        progress.step('collision', 0.6)
+        report.append(defer_collision(track))
+    return {'report': [r for r in report if r]}
 
 
 def create_build(req):
@@ -11002,6 +11359,7 @@ def create_build(req):
     # map vide : tout le decor et le sol d'origine retires, creation precedente supprimee ; wipe (« Repartir de
     # zéro ») : aussi tous les ajouts faits dans Edition (imports, objets de la bibliotheque, copies)
     progress.step('nouvelle map (vider la piste)', 0.05)
+    stale = creator_stale_cleanup(track)
     prefix = 'imp:' + os.path.splitext(track_creator.OBJ_NAME)[0] + ' —'
     # caisses et boosters gardes (« Nouvelle map » retire les boosters : remis ensuite, reposes sur le nouveau sol)
     kept_crates = read_track_crates(track) if not req.get('wipe') and crates_supported(track) else []
@@ -11030,6 +11388,7 @@ def create_build(req):
     else:
         progress.step('ajouts d\'Édition reposés sur le nouveau sol', 0.3)
         reseated = creator_reseat(track, old_ground, info['_ground'], kept_crates)
+    reseated = stale + reseated
     surf = {m: {'collision': s is not None, 'surface': s if s is not None else 'none'}
             for m, s in {**track_creator.surfaces(kit), **info['mix_surfaces']}.items()}
     for kind in track_creator.WATER_TYPES:                    # on passe a travers : fond du creux ou zone de chute
@@ -11852,12 +12211,9 @@ def reset_track(track, what='all'):
         removed.append(os.path.basename(lights_path(track)))
     if what in ('all', 'decor'):
         # modeles communs a plusieurs pistes (BoostPad) : gardes, les autres pistes les utilisent encore
-        shared = set()
-        for f in os.listdir(OUT_DIR):
-            if f.endswith('_custom_models.json') and f != f'{track}_custom_models.json':
-                shared |= set(json.load(open(os.path.join(OUT_DIR, f), encoding='utf-8')))
+        shared = models_of_other_tracks(track)
         for logical in custom_models(track):
-            if logical not in shared and os.path.exists(custom_model_path(logical)):
+            if os.path.basename(logical).lower() not in shared and os.path.exists(custom_model_path(logical)):
                 os.remove(custom_model_path(logical))
                 removed.append(os.path.basename(logical))
         reg = os.path.join(OUT_DIR, f'{track}_custom_models.json')
@@ -11948,6 +12304,8 @@ class Handler(BaseHTTPRequestHandler):
                 if q.get('fresh', [''])[0]:                    # collision differee : recalculee d'abord (2026-11-18)
                     ensure_collision(q['track'][0])
                 self._send(200, load_collision(q['track'][0]))
+            elif u.path == '/api/conflicts':                # problemes de la map (fenetre a l'ouverture)
+                self._send(200, map_conflicts(parse_qs(u.query)['track'][0]))
             elif u.path == '/api/decor':
                 self._send(200, load_decor(parse_qs(u.query)['name'][0]))
             elif u.path == '/api/decor_collision':
@@ -12032,7 +12390,7 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()
             self._send(500, {'error': repr(e)})
 
-    PROGRESS_LABELS = {'/api/history_compress': "Compression de l'historique", '/api/update_download': 'Mise à jour', '/api/update_apply': 'Mise à jour', '/api/octr_export': 'Export pour le PC (OCTR)', '/api/pack_export': 'Export des maps', '/api/pack_import': 'Import des maps',
+    PROGRESS_LABELS = {'/api/history_compress': "Compression de l'historique", '/api/update_download': 'Mise à jour', '/api/update_apply': 'Mise à jour', '/api/octr_export': 'Export pour le PC (OCTR)', '/api/pack_export': 'Export des maps', '/api/pack_import': 'Import des maps', '/api/conflicts_fix': 'Correction des conflits',
                        '/api/save': 'Enregistrement de la course', '/api/install': 'Installation dans le jeu',
                        '/api/test_in_game': 'Tester en jeu', '/api/create_build': 'Création de la piste', '/api/creator_props_apply': 'Décor de la Création',
                        '/api/uninstall': 'Désinstallation', '/api/restore_all': 'Retour au jeu d\'origine', '/api/reset': "Retour à l'original",
@@ -12090,6 +12448,8 @@ class Handler(BaseHTTPRequestHandler):
                       '/api/restore_all': restore_game_all,
                       '/api/retired_tracks': lambda: {'tracks': retired_tracks()},
                       '/api/retired_restore': lambda: retired_restore(req),
+                      '/api/conflicts_fix': lambda: with_history(req['track'], 'conflits de la map corrigés',
+                                                                 lambda: fix_conflicts(req)),
                       '/api/reset': lambda: with_history(req['track'], f"repartir de l'original ({req.get('what', 'all')})",
                                                          lambda: reset_track(req['track'], req.get('what', 'all'))),
                       '/api/decor_save': lambda: with_history(req['track'], 'decor', lambda: save_decor(req)),
@@ -12395,6 +12755,9 @@ def serve(port=8765, host='127.0.0.1'):
     """Serveur pret (pas encore demarre) : httpd.serve_forever() dans un fil, httpd.shutdown() pour arreter."""
     ThreadingHTTPServer.request_queue_size = 128      # le client charge des dizaines de modeles a la fois
     clear_test_leftover()                             # essai « Tester en jeu » jamais remis (application fermee pendant la course)
+    # plaques de booster moulees sous un ancien nom commun a toutes les pistes (2026-12-07) : refaites avant d'accepter
+    # les requetes (une seule fois : quelques secondes par piste concernee)
+    repair_all_shared_fit_models()
     return ThreadingHTTPServer((host, port), Handler)
 
 
