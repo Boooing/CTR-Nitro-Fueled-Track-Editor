@@ -10,7 +10,12 @@ Import your own map (OBJ / COLLADA / glTF) or **build one from scratch in the ed
 
 ---
 
-## What's new in v0.9.1
+## What's new in v0.9.2
+
+### Fixes
+- **Track stuck on the loading screen**: an object from another track (from the library) whose shape or color was changed in the editor kept the original texture of that track, but the editor no longer copied this texture into your track. The game then waited for the file forever. The editor now copies and declares every texture of the game that an edited object still uses. Reinstall the tracks that have such objects.
+
+## What was new in v0.9.1
 
 ### Map check when opening a map
 - When you open a map, the editor now looks for problems that old versions or old packs could leave behind, and lists them with a box to tick for each one: an **old generation left under the new one** (ground, road or water that shows in game but is hidden in the editor), **sown scenery doubled** (an old copy of the sown scenery at exactly the same spots), **stacked objects** (same model, position, rotation and size), **booster plates with a shared name** and **missing models**.
@@ -481,6 +486,11 @@ Third-party: [three.js](https://threejs.org) (MIT, `ctr_tools/editor/vendor/thre
 Importe ta map (OBJ / COLLADA / glTF) ou **construis-la de zéro dans l'éditeur**, transforme-la en course jouable en quelques clics et ajoute-la au jeu comme **nouvelle piste** ou à la place d'une piste existante : IA, caisses, boosters, réapparitions, mini-carte, images de menu, ta propre musique, lumières et même téléporteurs.
 
 Ce dossier contient l'éditeur seul. **CTR Track Installer**, l'appli à part pour les joueurs, n'en fait pas partie.
+
+### Nouveautés de la v0.9.2
+
+#### Corrections
+- **Piste bloquée sur l'écran de chargement** : un objet d'une autre piste (de la bibliothèque) dont la forme ou la couleur avait été modifiée dans l'éditeur gardait la texture d'origine de cette piste, mais l'éditeur ne copiait plus cette texture dans ta piste. Le jeu attendait alors le fichier sans fin. L'éditeur copie et déclare maintenant toutes les textures du jeu qu'un objet modifié utilise encore. Réinstalle les pistes qui ont de tels objets.
 
 ### Nouveautés de la v0.9.1
 

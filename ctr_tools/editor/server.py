@@ -6343,6 +6343,52 @@ def place_library(req):
         f"l'installation" + (' ; sans collision (feuillage)' if surface == 'none' else ''), rep]}
 
 
+def custom_model_game_deps(track, models):
+    """Materiaux / textures DU JEU vises par des modeles importes (edition de forme, colorisation : une partie garde la
+    texture d'origine de l'objet) mais absents des archives de la piste : (entrees du manifeste, {chemin: archive
+    source}). 2026-12-11 : objet de la bibliotheque (Assembly Lane) remodele -> son lien « library » est perdu, le
+    materiau T241_..._Magnet_Stomper_Base n'etait plus copie : chargement de la piste bloque sans fin (log d'un
+    utilisateur, « Required file models/.../..._forme3.igz failed to load »)."""
+    own = {lg.lower() for i in custom_textures(track).values() for lgs in i['files'].values() for lg in lgs}
+    entries, copies = [], {}
+    for model in models:
+        try:
+            data = open(custom_model_path(model), 'rb').read()
+        except OSError:
+            continue
+        todo, done = [data], set()
+        while todo:
+            blob = todo.pop()
+            for _, dep in library.tdep_entries(IgzFile(blob)):
+                scheme, _, rest = dep.partition(':/')
+                if scheme not in library.DEPS:
+                    continue
+                typ, prefix = library.DEPS[scheme]
+                lg = prefix + rest
+                if lg.lower() in done:
+                    continue
+                done.add(lg.lower())
+                mine = custom_file_path(lg)
+                if lg.lower() in own or os.path.exists(mine):
+                    # fichier importe (texture creee, d'ici ou d'une autre piste) : installe par ailleurs ; ses
+                    # propres dependances sont importees elles aussi
+                    continue
+                if library.available(ARCHIVES, lg, track_pak(track)):
+                    continue
+                src = library.find_pak(ARCHIVES, lg)
+                if src is None:
+                    print(f'[install] dependance introuvable pour {model} : {lg}')
+                    continue
+                if (typ, lg) not in entries:
+                    entries.append((typ, lg))
+                copies[_archive_case(src, lg)] = src
+                if typ != 'texture':
+                    todo.append(pak_tool.read_latest(ARCHIVES, lg, src)[0])
+    order = {'texture': 0, 'material_instances': 1}
+    entries.sort(key=lambda e: order.get(e[0], 2))
+    return entries, copies
+
+
 def library_install_entries(track):
     """Objets de la bibliotheque utilises par le decor enregistre : (entrees du manifeste, {chemin: archive source}
     des fichiers a copier)."""
@@ -9933,6 +9979,11 @@ def install_plan(track):
             for logical in logicals:
                 per_archive[os.path.join(ARCHIVES, track_pak(track))][logical] = open(custom_file_path(logical), 'rb').read()
                 entries.insert(0, (kind, logical))
+    # ...et materiaux / textures du jeu gardes par ces modeles (objet d'une autre piste remodele, 2026-12-11)
+    gd_entries, gd_copies = custom_model_game_deps(track, new_models)
+    entries = gd_entries + [e for e in entries if e not in gd_entries]
+    for logical, src_pak in gd_copies.items():
+        per_archive[os.path.join(ARCHIVES, track_pak(track))][logical] = pak_tool.read_latest(ARCHIVES, logical, src_pak)[0]
     # objets de la bibliotheque : modele, materiaux, textures declares ; ceux des archives d'autres pistes copies
     progress.step('objets de la bibliothèque', 0.02)
     lib_entries, lib_copies = library_install_entries(track)
