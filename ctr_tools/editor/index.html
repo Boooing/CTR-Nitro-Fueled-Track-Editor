@@ -719,6 +719,8 @@
    </div></div></details>
   <details class="sec" open id="secitems" data-win="items"><summary>📦 Objets sur la piste <span class="hint">caisses, TNT, fruits</span></summary>
    <div class="body"><div id="crates" class="card"></div></div></details>
+  <details class="sec" open id="secdefis" data-win="defis"><summary>🏅 Défis CTR et anneaux <span class="hint">lettres C T R, Ring Rally</span></summary>
+   <div class="body"><div id="defis" class="card"></div></div></details>
   <details class="sec" open data-win="boosts"><summary>⚡ Boosters <span class="hint">plaques turbo</span></summary>
    <div class="body"><div id="boosts" class="card"></div></div></details>
   <details class="sec" id="secflyby" data-win="flyby"><summary>🎬 Survol d'introduction <span class="hint">caméras avant la course</span></summary>
@@ -829,6 +831,7 @@
    <!-- 2026-11-20 : « trop de choix, menu enorme » -> rubriques repliables (etat garde dans le navigateur) -->
    <details class="dsec" data-sec="race"><summary>Piste</summary>
     <label title="Caisses, fruits Wumpa et boosters posés sur la piste"><input type="checkbox" id="vobjects" checked> Objets</label>
+    <label title="Lettres C, T, R du Défi CTR et anneaux du Ring Rally"><input type="checkbox" id="vdefis" checked> Défis (lettres CTR, anneaux)</label>
     <label title="Splines de position et IA, transitions, points de réapparition"><input type="checkbox" id="vroute" checked> Parcours / splines IA</label>
     <div data-only="race">
     <label title="Boîtes rouges : un kart qui y entre réapparaît. Clique une zone pour la déplacer (W), la redimensionner (R) ou la supprimer (Suppr)">
@@ -1316,7 +1319,7 @@ function renderPanel() {
   }
   renderTransitionEditor();
   renderStarts();
-  renderCratesPanel();
+  renderCratesPanel(); renderDefisPanel();
   renderBoostsPanel();
 }
 
@@ -1456,7 +1459,7 @@ function renderStartMarkers() {
 }
 // rotation limitee au cap (axe Z) pour la grille, les zones et les caisses (fruit au sol : deplacement seulement)
 function applyGizmoAxes() {
-  const noRot = selected?.kind === 'flyPose' || (selected?.kind === 'crate' && crates[selected.index]?.kind === 'wumpa');
+  const noRot = selected?.kind === 'flyPose' || (selected?.kind === 'crate' && noYaw(crates[selected.index]?.kind));
   if (mode === 'race' && selected?.kind === 'crate' && gizmo.getMode() === 'scale') gizmo.setMode('translate');
   if (mode === 'race' && noRot && gizmo.getMode() !== 'translate') gizmo.setMode('translate');
   // boosters : rotation sur les 3 axes (plaque inclinee sur une pente, un tremplin)
@@ -1479,20 +1482,63 @@ const CRATE_COLORS = { question: 0x3fa9ff, fruit: 0xff8a2a, tnt: 0xd9342b, nitro
 const CRATE_KINDS = { question: ['caisse « ? »', '?', 'Caisse « ? » (objet)'], fruit: ['caisse de fruits', 'W', 'Caisse de fruits Wumpa'],
                       tnt: ['caisse TNT', 'T', 'Caisse TNT (explose au contact)'], nitro: ['caisse Nitro', 'N', 'Caisse Nitro (explose au contact)'],
                       wumpa: ['fruit Wumpa', '●', 'Fruit Wumpa posé au sol'] };
-const crateLabel = kind => (CRATE_KINDS[kind] || CRATE_KINDS.question)[0];
+// defis (2026-12-17) : lettres du Defi CTR (une de chaque au plus) et anneaux du Ring Rally, dans la meme liste que les
+// caisses (selection, deplacement, annulation) ; enregistres a part (fichiers _Race_Token et _ModeRRace)
+const DEFI_KINDS = { ctr_c: ['lettre C', 'C', 'Lettre C (Défi CTR)'], ctr_t: ['lettre T', 'T', 'Lettre T (Défi CTR)'],
+                     ctr_r: ['lettre R', 'R', 'Lettre R (Défi CTR)'], ring: ['anneau', '', 'Anneau (Ring Rally)'] };
+Object.assign(CRATE_COLORS, { ctr_c: 0xff4fa3, ctr_t: 0xff4fa3, ctr_r: 0xff4fa3, ring: 0xb6ff3c });
+const RING_TIME = 1.5, RING_LAST = 0.65 / 1.5;             // temps ajoute par le plus grand anneau ; part du plus petit
+const isDefi = c => c.kind in DEFI_KINDS, isLetter = k => k in DEFI_KINDS && k !== 'ring';
+const noYaw = k => k === 'wumpa' || isLetter(k);           // fruits et lettres : sans cap (les lettres tournent toutes seules)
+let defiKinds = [], defisSaved = false, defisLoaded = '[]';
+let lastRingTime = RING_TIME;                              // repris par le prochain anneau ajoute
+const defis = () => crates.filter(isDefi), onlyCrates = () => crates.filter(c => !isDefi(c));
+const defiPayload = () => defis().map(c => ({ kind: c.kind, name: c.name, pos: c.pos, ...(c.kind === 'ring' ? { yaw: c.yaw || 0, tilt: c.tilt || [0, 0], time: c.time ?? RING_TIME } : {}) }));
+const ownTime = c => Math.abs((c.time ?? RING_TIME) - RING_TIME) > 0.004;
+const cleanTime = v => Math.round(Math.max(0, Math.min(60, v)) * 100) / 100;
+const secs = v => String(+(+v).toFixed(2)).replace('.', ',') + ' s';
+const ringNote = c => `Grand anneau : +${secs(c.time ?? RING_TIME)} ; il rétrécit quand on les enchaîne, jusqu'à +${secs((c.time ?? RING_TIME) * RING_LAST)}.`;
+const crateInfo = kind => CRATE_KINDS[kind] || DEFI_KINDS[kind] || CRATE_KINDS.question;
+const crateLabel = kind => crateInfo(kind)[0];
 // hauteur au-dessus du sol : caisses posees (origine en bas), fruit au sol = origine en son centre (Turbo Track : 42 po)
-const crateLift = kind => kind === 'wumpa' ? 42 : 5;
-function letterSprite(text, color) {
+// lettres et anneaux : hauteur du jeu (centre de l'objet)
+const crateLift = kind => kind === 'wumpa' ? 42 : kind === 'ring' ? 127 : isLetter(kind) ? 92 : 5;
+function letterSprite(text, color, size = 52) {
   const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d'); g.fillStyle = color; g.font = 'bold 52px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const g = c.getContext('2d'); g.fillStyle = color; g.font = `bold ${size}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(text, 32, 36);
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }));
   s.scale.set(130, 130, 1); s.position.z = CRATE_SIZE / 2; s.renderOrder = 13; s.raycast = () => {}; return s;
+}
+// anneau : cercle de rayon 300 po (le jeu commence a 600 et descend a 125 quand on les enchaine), axe = cap
+const defiRingGeo = new THREE.TorusGeometry(300, 26, 8, 40).rotateY(Math.PI / 2);
+const defiLetterGeo = new THREE.SphereGeometry(95, 16, 12);
+function defiMarker(c, sel) {
+  const col = new THREE.Color(sel ? 0xffe27a : CRATE_COLORS[c.kind]);
+  const m = new THREE.Mesh(c.kind === 'ring' ? defiRingGeo : defiLetterGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 }));
+  m.renderOrder = 12;
+  // partie cachee (sous la route, derriere un decor) : foncee, dessinee avant les parties visibles (2026-12-17)
+  const hid = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(0.22), transparent: true, opacity: 0.6,
+                                                                       depthWrite: false, depthFunc: THREE.GreaterDepth }));
+  hid.renderOrder = 11; hid.raycast = () => {}; m.add(hid);
+  if (c.kind === 'ring') {
+    m.rotation.set(c.tilt?.[0] || 0, c.tilt?.[1] || 0, c.yaw || 0, 'ZYX');
+    if (ownTime(c)) {                                      // temps modifie : affiche au-dessus de l'anneau
+      const str = '+' + secs(c.time).replace(' s', ''), t = letterSprite(str, '#fff', str.length > 2 ? Math.round(104 / str.length) : 52);
+      t.scale.set(330, 330, 1); t.position.z = 440; m.add(t);
+    }
+  } else { const t = letterSprite(DEFI_KINDS[c.kind][1], '#fff'); t.scale.set(190, 190, 1); t.position.z = 0; m.add(t); }
+  return m;
 }
 function renderCrateMarkers() {
   crateGroup.clear();
   crates.forEach((c, i) => {
     const sel = (selected?.kind === 'crate' && selected.index === i) || (selected?.kind === 'crateGroup' && selected.indices.includes(i));
+    if (isDefi(c)) {
+      if (!sel && !$('vdefis').checked) return;            // Affichage › Défis : masques et non cliquables
+      const d = defiMarker(c, sel); d.position.set(...c.pos); d.userData = { kind: 'crate', index: i }; crateGroup.add(d);
+      return;
+    }
     const m = new THREE.Mesh(crateGeo, new THREE.MeshBasicMaterial({ color: sel ? 0xffe27a : CRATE_COLORS[c.kind] || 0xaaaaaa,
                                                                     depthTest: false, transparent: true, opacity: 0.85 }));
     m.renderOrder = 12;
@@ -1534,6 +1580,40 @@ function addCrate(kind, pos) {
   renderCrateMarkers(); markDirty(); selectCrate(crates.length - 1);
   status(`${crateLabel(kind)} ajoutée${gz == null ? ' (pas de sol dessous : hauteur à régler)' : ' sur le sol'} — déplace-la (W), enregistre puis installe`);
 }
+// lettre ou anneau pose a la hauteur du jeu au-dessus du sol -> false s'il n'y a pas de sol dessous
+function poseDefi(c) {
+  const z = groundZ(c.pos[0], c.pos[1], c.pos[2] + 100);
+  if (z == null) return false;
+  c.pos = [c.pos[0], c.pos[1], z + crateLift(c.kind)];
+  // le jeu garde ses anneaux droits, sauf sur une forte pente (a partir de ~8 degres)
+  if (c.kind === 'ring') { const t = groundTilt(c.pos, c.yaw || 0); c.tilt = [0, Math.abs(t[1]) > 8 / DEG ? t[1] : 0]; }
+  return true;
+}
+// lettre deja sur la piste : selectionnee, pas doublee (le defi en compte une de chaque)
+function addDefi(kind, pos, more = {}) {
+  if (!defiKinds.includes(kind)) { status('Cette piste n\'a pas de fichier de défi à modifier', 'err'); return; }
+  $('vdefis').checked = true;
+  if (isLetter(kind)) {
+    const k = crates.findIndex(c => c.kind === kind);
+    if (k >= 0) { selectCrate(k); focusOn(crates[k].pos); status('Cette lettre est déjà sur la piste (une seule de chaque) : sélectionnée, déplace-la (W)'); return; }
+  }
+  const c = { name: null, kind, pos: [...pos], yaw: 0, ...(kind === 'ring' ? { yaw: raceHeadingAt(pos), tilt: [0, 0], time: lastRingTime, ...more } : {}) };
+  const ok = poseDefi(c);
+  crates.push(c); renderCrateMarkers(); markDirty(); selectCrate(crates.length - 1); renderPanel();
+  status(ok ? 'Défi ajouté sur le sol — déplace-le (W), enregistre puis installe' : 'Défi ajouté (pas de sol dessous : hauteur à régler)');
+}
+// copie un peu plus loin : anneau 20 m devant, dans le sens de la course ; caisse a cote
+function duplicateCrate(i) {
+  const c = crates[i];
+  if (isLetter(c.kind)) { status('Une seule lettre de chaque : elle ne peut pas être dupliquée', 'err'); return; }
+  if (c.kind === 'ring') {
+    const d = 20 * 39.37, a = c.yaw || 0, way = Math.cos(a - raceHeadingAt(c.pos)) < 0 ? -1 : 1;
+    addDefi('ring', [c.pos[0] + Math.cos(a) * d * way, c.pos[1] + Math.sin(a) * d * way, c.pos[2]], { yaw: a, time: c.time ?? RING_TIME });
+    return;
+  }
+  addCrate(c.kind, [c.pos[0] + 575, c.pos[1], c.pos[2]]); crates[crates.length - 1].yaw = c.yaw || 0;
+  renderCrateMarkers(); selectCrate(crates.length - 1);
+}
 function selectCrate(i) { select(crateGroup.children.find(m => m.userData.index === i) || null); }
 // ---- plusieurs caisses a la fois (2026-11-08) : pivot au centre du groupe, comme la grille de depart ----------------
 const cratePivot = new THREE.Object3D(); scene.add(cratePivot);
@@ -1569,17 +1649,21 @@ function crateRow(i) {
 }
 function renderCrateGroupSelection(valuesOnly) {
   const box = $('sel'), list = selected.indices.map(i => crates[i]).filter(Boolean);
-  const yaws = list.filter(c => c.kind !== 'wumpa').map(c => (c.yaw || 0) * DEG), same = yaws.length && yaws.every(y => Math.abs(y - yaws[0]) < 0.05);
+  const yaws = list.filter(c => !noYaw(c.kind)).map(c => (c.yaw || 0) * DEG), same = yaws.length && yaws.every(y => Math.abs(y - yaws[0]) < 0.05);
   const showYaw = el => { if (document.activeElement !== el) el.value = same ? yaws[0].toFixed(1) : ''; };
   if (valuesOnly && box.querySelector('[data-cg]')) {
     box.querySelectorAll('[data-cg]').forEach(el => { if (document.activeElement !== el) el.value = cratePivot.position.getComponent(+el.dataset.cg).toFixed(1); });
     const y = box.querySelector('#cgyaw'); if (y) showYaw(y);
     return;
   }
-  box.innerHTML = insHead(`${list.length} caisses sélectionnées`)
-    + `<div class="inssub">Double-clic : toute la rangée · Ctrl / Maj + clic : ajouter ou retirer une caisse</div>`
+  const rings = list.every(c => c.kind === 'ring'), anyDefi = list.some(isDefi);
+  const t0 = rings && list.every(c => (c.time ?? RING_TIME) === (list[0].time ?? RING_TIME)) ? list[0].time ?? RING_TIME : '';
+  box.innerHTML = insHead(rings ? `${list.length} anneaux sélectionnés` : anyDefi ? `${list.length} éléments sélectionnés` : `${list.length} caisses sélectionnées`)
+    + (anyDefi ? '<div class="inssub">Double-clic : toute la série · Ctrl / Maj + clic : ajouter ou retirer</div>'
+      : '<div class="inssub">Double-clic : toute la rangée · Ctrl / Maj + clic : ajouter ou retirer une caisse</div>')
+    + (rings ? insBlock('Temps ajouté', insRow('Secondes', `<input id="cgtime" type="number" min="0" max="60" step="0.1" value="${t0}" placeholder="différents">`, 1, 'pour chaque anneau')) : '')
     + insBlock('Position', insXYZ + insRow('Centre', [0, 1, 2].map(k => `<input data-cg="${k}" type="number" step="50">`).join(''))
-      + insRow('Rotation°', '<input id="cgyaw" type="number" step="15" placeholder="différents">', 1, 'même angle pour chaque caisse'))
+      + insRow('Rotation°', '<input id="cgyaw" type="number" step="15" placeholder="différents">', 1, anyDefi ? 'même angle pour tous' : 'même angle pour chaque caisse'))
     + insBlock('Outil', `<div class="grid2"><button class="wide" data-cgm="translate">Déplacer<kbd>W</kbd></button>
       <button data-cgr="each" class="${crateRotateEach ? 'primary' : ''}" title="Chaque caisse tourne sur elle-même, du même angle, sans changer de place">Tourner chaque caisse (E)</button>
       <button data-cgr="group" class="${crateRotateEach ? '' : 'primary'}" title="La rangée entière pivote autour de son centre">Tourner le groupe (E)</button></div>`)
@@ -1597,8 +1681,10 @@ function renderCrateGroupSelection(valuesOnly) {
     cratePivot.position.setComponent(+el.dataset.cg, v); startChanged(); selectCrates(selected.indices);
   });
   $('cgyaw').onchange = e => { const v = parseFloat(e.target.value); if (Number.isNaN(v)) return;
-    list.forEach(c => { if (c.kind !== 'wumpa') c.yaw = v / DEG; }); refresh(); };
-  $('cgalign').onclick = () => { list.forEach(c => { if (c.kind !== 'wumpa') c.yaw = raceHeadingAt(c.pos); }); refresh(); };
+    list.forEach(c => { if (!noYaw(c.kind)) c.yaw = v / DEG; }); refresh(); };
+  $('cgalign').onclick = () => { list.forEach(c => { if (!noYaw(c.kind)) c.yaw = raceHeadingAt(c.pos); }); refresh(); };
+  if (rings) $('cgtime').onchange = e => { const v = parseFloat(e.target.value); if (Number.isNaN(v)) return;
+    lastRingTime = cleanTime(v); list.forEach(c => { c.time = lastRingTime; }); refresh(); renderDefisPanel(); };
   $('cgdrop').onclick = dropCrateGroup;
   $('cgdel').onclick = () => deleteCrates(selected.indices);
   $('cgfocus').onclick = () => focusOn(cratePivot.position.toArray());
@@ -1606,7 +1692,9 @@ function renderCrateGroupSelection(valuesOnly) {
 }
 function dropCrateGroup() {
   let n = 0;
-  for (const i of selected.indices) { const c = crates[i], z = groundZ(c.pos[0], c.pos[1], c.pos[2]);
+  for (const i of selected.indices) { const c = crates[i];
+    if (isDefi(c)) { n += poseDefi(c); continue; }
+    const z = groundZ(c.pos[0], c.pos[1], c.pos[2]);
     if (z != null) { c.pos = [c.pos[0], c.pos[1], z + crateLift(c.kind)]; n++; } }
   const total = selected.indices.length;
   renderCrateMarkers(); selectCrates(selected.indices); markDirty(); status(`${n}/${total} caisse(s) posée(s) sur le sol`);
@@ -1636,14 +1724,97 @@ function renderCratesPanel() {
   $('caddw').onclick = () => addCrate('wumpa', here());
   $('cauto').onclick = openCrateAuto;
   $('cground').onclick = () => {
-    let n = 0; crates.forEach(c => { const z = groundZ(c.pos[0], c.pos[1], c.pos[2]); if (z != null) { c.pos = [c.pos[0], c.pos[1], z + crateLift(c.kind)]; n++; } });
-    renderCrateMarkers(); markDirty(); status(`${n}/${crates.length} caisse(s) reposée(s) sur le sol`);
+    let n = 0; onlyCrates().forEach(c => { const z = groundZ(c.pos[0], c.pos[1], c.pos[2]); if (z != null) { c.pos = [c.pos[0], c.pos[1], z + crateLift(c.kind)]; n++; } });
+    renderCrateMarkers(); markDirty(); status(`${n}/${onlyCrates().length} caisse(s) reposée(s) sur le sol`);
   };
   $('cclear').onclick = async () => {
-    if (!crates.length || !(await ask(`Retirer les ${crates.length} caisses ? (annulable avec Ctrl+Z avant d'enregistrer)`))) return;
-    deleteCrates(crates.map((_, i) => i));
+    if (!onlyCrates().length || !(await ask(`Retirer les ${onlyCrates().length} caisses ? (annulable avec Ctrl+Z avant d'enregistrer)`))) return;
+    deleteCrates(crates.map((c, i) => isDefi(c) ? -1 : i));
     const base = creator?.dropItems('crates');          // celles prevues par la piste aleatoire aussi (apercu, generation)
     status('Caisses retirées' + (base ? ' (aussi celles prévues par la piste aléatoire)' : '') + ' — enregistre puis installe');
+  };
+}
+// ---- defis : lettres CTR et anneaux (2026-12-17) ----------------------------------------------------------------------
+function renderDefisPanel() {
+  const box = $('defis'); if (!box) return;
+  const LET = ['ctr_c', 'ctr_t', 'ctr_r'], rings = crates.filter(c => c.kind === 'ring'), has = k => crates.some(c => c.kind === k), can = k => defiKinds.includes(k);
+  if (!defiKinds.length) { box.innerHTML = '<div class="note2">Cette piste n\'a ni lettres CTR ni anneaux.</div>'; return; }
+  const own = rings.filter(ownTime).length, off = k => can(k) ? '' : 'disabled';
+  const letters = LET.map(k => `<span data-noi18n style="font-weight:700;margin-left:8px;color:${has(k) ? hex(CRATE_COLORS[k]) : 'var(--muted)'}">${DEFI_KINDS[k][1]} ${has(k) ? '✓' : '✗'}</span>`).join('');
+  box.innerHTML = `<div style="font-size:12px;margin-bottom:6px"><b>Défi CTR</b>${letters}</div>
+    <div class="btns">${LET.map(k => `<button data-dl="${k}" ${off(k)}>${has(k) ? 'Voir' : '+'} ${DEFI_KINDS[k][1]}</button>`).join('')}</div>
+    <div style="font-size:12px;margin:12px 0 6px"><b data-noi18n>Ring Rally</b> <span style="margin-left:8px">${rings.length} anneau(x)</span>${own ? ` <span style="color:var(--muted)">${own} avec un temps modifié</span>` : ''}</div>
+    <div class="btns"><button id="daddr" ${off('ring')}>+ Anneau</button><button id="dallr" ${rings.length > 1 ? '' : 'disabled'}>Sélectionner tous les anneaux</button></div>
+    <div class="btns" style="margin-top:12px"><button id="dauto" class="primary">Placement automatique…</button>
+      <button id="dground" title="Remet chaque lettre et chaque anneau à la hauteur du jeu au-dessus du sol">Tout poser au sol</button>
+      <button id="dclear" class="danger">Tout retirer</button></div>
+    <div class="note2" style="margin-top:8px">Temps d'un anneau : clique dessus, puis « Temps ajouté ».</div>`;
+  const here = () => orbit.target.toArray();
+  box.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => addDefi(b.dataset.dl, here()));
+  $('daddr').onclick = () => addDefi('ring', here());
+  $('dallr').onclick = () => { $('vdefis').checked = true; selectCrates(crates.map((c, i) => c.kind === 'ring' ? i : -1).filter(i => i >= 0)); };
+  $('dauto').onclick = openDefiAuto;
+  $('dground').onclick = () => { const l = defis(), n = l.filter(poseDefi).length; select(null); renderCrateMarkers(); markDirty();
+    status(`${n}/${l.length} lettre(s) et anneau(x) reposé(s) sur le sol`); };
+  $('dclear').onclick = async () => {
+    const n = defis().length;
+    if (!n || !(await ask(`Retirer les ${n} lettres et anneaux ? (annulable avec Ctrl+Z avant d'enregistrer)`))) return;
+    deleteCrates(crates.map((c, i) => isDefi(c) ? i : -1)); status('Lettres et anneaux retirés — enregistre puis installe');
+  };
+}
+// nombre d'anneaux conseille : un pour ~80 m de tour, de 15 a 70 (comme le jeu)
+function defaultRings() {
+  let d = 0, end = null;
+  for (const p of racePaths()) {                          // les splines se chevauchent : chacune comptee depuis la fin de la precedente
+    const P = curvePoints(p), far = q => Math.hypot(q.x - end.x, q.y - end.y);
+    let i = end ? P.reduce((b, q, k) => far(q) < far(P[b]) ? k : b, 0) : 0;
+    for (i++; i < P.length; i++) d += Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y);
+    end = P[P.length - 1];
+  }
+  return Math.max(15, Math.min(70, Math.round(d / 39.37 / 80)));
+}
+// lettres / anneaux places le long du parcours ; remplace ceux du meme type. -> rapport du serveur
+async function placeDefis(opt = {}) {
+  const paths = racePaths();
+  if (!paths.length) throw new Error('aucune spline de position : crée d\'abord le parcours');
+  const o = { letters: true, with_rings: true, rings: defaultRings(), group: 3, gap: 20 * 39.37, time: RING_TIME, ...opt };
+  o.letters = o.letters && defiKinds.includes('ctr_c'); o.with_rings = o.with_rings && defiKinds.includes('ring');
+  const r = await api('/api/challenges_auto', { track, paths, ...o });
+  crates = [...crates.filter(c => !(c.kind === 'ring' ? o.with_rings : isLetter(c.kind) && o.letters)), ...r.items.map(c => ({ name: null, yaw: 0, ...c }))];
+  select(null); renderCrateMarkers(); renderPanel(); markDirty();
+  return r.report;
+}
+// parcours cree ou refait : lettres et anneaux restes sur l'ancien trace (piste creee : places de Crash Cove) ou absents
+// -> places tout seuls ; ceux deja mis le long du parcours ne bougent pas. -> texte du rapport
+async function autoDefis(force = false) {
+  if (!defiKinds.length || !racePaths().length) return '';
+  const l = defis(), far = l.filter(c => (raceNearest(c.pos)?.d ?? 1e9) > 80 * 39.37).length;
+  if (!force && l.length && far <= l.length / 2) return '';
+  try { return ' · défis : ' + await placeDefis(); } catch (e) { return ' · ⚠ défis non placés (' + e.message + ')'; }
+}
+function openDefiAuto() {
+  const field = 'width:100%;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:4px 6px;margin:2px 0 8px';
+  const ck = k => defiKinds.includes(k) ? 'checked' : 'disabled';
+  const ov = overlayCard(`<div style="margin-bottom:6px"><b>Placement automatique des défis</b></div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Le long du parcours, depuis la ligne d'arrivée. Tu peux ensuite tout déplacer à la main.</div>
+    <label style="display:block;margin-bottom:8px"><input type="checkbox" id="dal" ${ck('ctr_c')}> Lettres C, T et R (remplace les lettres actuelles)</label>
+    <label style="display:block;margin-bottom:8px"><input type="checkbox" id="dar" ${ck('ring')}> Anneaux (remplace les anneaux actuels)</label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 8px">
+      <label>Nombre d'anneaux<input id="dan" type="number" min="1" max="150" value="${defaultRings()}" style="${field}"></label>
+      <label>Anneaux par série<input id="dag" type="number" min="1" max="10" value="3" style="${field}"></label>
+      <label>Écart dans une série (m)<input id="das" type="number" min="5" max="100" value="20" style="${field}"></label>
+      <label>Temps ajouté par anneau (s)<input id="dat" type="number" min="0" max="60" step="0.1" value="${RING_TIME}" style="${field}"></label></div>
+    <div class="btns" style="justify-content:flex-end"><button id="dno">Annuler</button><button id="dyes" class="primary">Placer</button></div>`, 480);
+  const q = id => ov.querySelector('#' + id);
+  q('dno').onclick = () => ov.remove();
+  q('dyes').onclick = async () => {
+    const time = cleanTime(+q('dat').value || 0);
+    const opt = { letters: q('dal').checked, with_rings: q('dar').checked, rings: +q('dan').value || 30, group: +q('dag').value || 3, gap: (+q('das').value || 20) * 39.37, time };
+    ov.remove();
+    if (!opt.letters && !opt.with_rings) return;
+    status('Mesure de la route et placement des défis…'); $('vdefis').checked = true;
+    try { const rep = await placeDefis(opt); lastRingTime = time; status(`Défis placés : ${rep} — vérifie puis enregistre (Ctrl+Z pour annuler)`, 'ok'); }
+    catch (e) { status('Erreur : ' + e.message, 'err'); }
   };
 }
 function renderCrateSelection(valuesOnly) {
@@ -1656,33 +1827,44 @@ function renderCrateSelection(valuesOnly) {
   }
   const inp = c.pos.map((v, k) => `<input data-c="${k}" type="number" step="50" value="${v.toFixed(1)}">`).join('');
   box.innerHTML = insHead(esc(crateLabel(c.kind)), c.name ? `<span style="color:var(--muted);font-size:11px">${esc(c.name)}</span>` : '<span class="tag new">nouvelle</span>')
-    + insBlock('Type', `<select id="ckind">${Object.entries(CRATE_KINDS).map(([k, v]) => `<option value="${k}" ${c.kind === k ? 'selected' : ''}>${v[2]}</option>`).join('')}</select>`)
+    + (c.kind === 'ring' ? insBlock('Temps ajouté', insRow('Secondes', `<input id="ctime" type="number" min="0" max="60" step="0.1" value="${c.time ?? RING_TIME}">`, 1, 'jeu : 1,5 s')
+        + `<div class="note2">${ringNote(c)}</div>`)
+      : isLetter(c.kind) ? ''
+      : insBlock('Type', `<select id="ckind">${Object.entries(CRATE_KINDS).map(([k, v]) => `<option value="${k}" ${c.kind === k ? 'selected' : ''}>${v[2]}</option>`).join('')}</select>`))
     + insBlock('Position', insXYZ + insRow('Position', inp)
-      + (c.kind === 'wumpa' ? '' : insRow('Rotation°', `<input id="cyaw" type="number" step="15" value="${((c.yaw || 0) * DEG).toFixed(1)}">`, 1, 'E : tourner au gizmo')))
-    + insBlock('Outil', `<div class="grid2"><button data-cm="translate" ${c.kind === 'wumpa' ? 'class="wide"' : ''}>Déplacer<kbd>W</kbd></button>${c.kind === 'wumpa' ? '' : '<button data-cm="rotate">Tourner<kbd>E</kbd></button>'}</div>`)
+      + (noYaw(c.kind) ? '' : insRow('Rotation°', `<input id="cyaw" type="number" step="15" value="${((c.yaw || 0) * DEG).toFixed(1)}">`, 1, 'E : tourner au gizmo'))
+      + (c.kind === 'ring' ? insRow('Inclin. °', `<input id="ctilt" type="number" min="-80" max="80" step="5" value="${(-(c.tilt?.[1] || 0) * DEG || 0).toFixed(1)}">`, 1, 'montée : positif') : ''))
+    + insBlock('Outil', `<div class="grid2"><button data-cm="translate" ${noYaw(c.kind) ? 'class="wide"' : ''}>Déplacer<kbd>W</kbd></button>${noYaw(c.kind) ? '' : '<button data-cm="rotate">Tourner<kbd>E</kbd></button>'}</div>`)
     + insBlock('Actions', `<div class="grid2"><button id="cfocus">Centrer la vue</button><button id="cdrop">Poser au sol<kbd>G</kbd></button>
-      <button id="cdup">Dupliquer<kbd>Inser</kbd></button><button id="cdel" class="danger">Supprimer<kbd>Suppr</kbd></button>
-      <button id="crow" class="wide" title="Toutes les caisses de cette rangée (aussi : double-clic sur la caisse)">Sélectionner la rangée</button></div>`);
+      ${isLetter(c.kind) ? '' : '<button id="cdup">Dupliquer<kbd>Inser</kbd></button>'}<button id="cdel" class="danger${isLetter(c.kind) ? ' wide' : ''}">Supprimer<kbd>Suppr</kbd></button>
+      ${isLetter(c.kind) ? '' : c.kind === 'ring' ? '<button id="crow" class="wide" title="Les anneaux voisins (aussi : double-clic sur un anneau)">Sélectionner la série</button>'
+        : '<button id="crow" class="wide" title="Toutes les caisses de cette rangée (aussi : double-clic sur la caisse)">Sélectionner la rangée</button>'}</div>`);
+  if (c.kind === 'ring') {
+    const redo = () => { renderCrateMarkers(); selectCrate(i); renderPanel(); markDirty(); };
+    $('ctime').onchange = e => { const v = parseFloat(e.target.value); if (Number.isNaN(v)) return; c.time = lastRingTime = cleanTime(v); redo(); };
+    $('ctilt').onchange = e => { const v = parseFloat(e.target.value); if (Number.isNaN(v)) return;
+      c.tilt = [c.tilt?.[0] || 0, -Math.max(-80, Math.min(80, v)) / DEG]; redo(); };
+  }
   box.querySelectorAll('[data-c]').forEach(el => el.onchange = () => {
     const v = parseFloat(el.value); if (Number.isNaN(v)) return;
     c.pos = c.pos.map((x, k) => k === +el.dataset.c ? v : x); renderCrateMarkers(); selectCrate(i); markDirty();
   });
-  $('ckind').onchange = e => {
+  if ($('ckind')) $('ckind').onchange = e => {
     // une caisse d'origine change de type = retiree + nouvelle copie du bon type (le nom est libere)
     crates[i] = { name: null, kind: e.target.value, pos: c.pos, yaw: c.yaw || 0 }; renderCrateMarkers(); selectCrate(i); renderPanel(); markDirty();
   };
   $('cdrop').onclick = () => {
     const z = groundZ(c.pos[0], c.pos[1], c.pos[2]);
-    if (z == null) { status('Pas de sol sous cette caisse', 'err'); return; }
-    c.pos = [c.pos[0], c.pos[1], z + crateLift(c.kind)]; renderCrateMarkers(); selectCrate(i); markDirty();
+    if (z == null) { status(isDefi(c) ? 'Pas de sol sous cet élément' : 'Pas de sol sous cette caisse', 'err'); return; }
+    if (isDefi(c)) poseDefi(c); else c.pos = [c.pos[0], c.pos[1], z + crateLift(c.kind)];
+    renderCrateMarkers(); selectCrate(i); markDirty();
   };
-  $('cdup').onclick = () => { addCrate(c.kind, [c.pos[0] + 575, c.pos[1], c.pos[2]]); crates[crates.length - 1].yaw = c.yaw || 0;
-                              renderCrateMarkers(); selectCrate(crates.length - 1); };
+  if ($('cdup')) $('cdup').onclick = () => duplicateCrate(i);
   const yi = box.querySelector('#cyaw');
   if (yi) yi.onchange = () => { const v = parseFloat(yi.value); if (Number.isNaN(v)) return;
                                 c.yaw = v / DEG; renderCrateMarkers(); selectCrate(i); markDirty(); };
   box.querySelectorAll('[data-cm]').forEach(b => b.onclick = () => { gizmo.setMode(b.dataset.cm); applyGizmoAxes(); });
-  $('crow').onclick = () => selectCrates(crateRow(i));
+  if ($('crow')) $('crow').onclick = () => selectCrates(crateRow(i));
   $('cdel').onclick = () => deleteCrates([i]);
   $('cfocus').onclick = () => focusOn(c.pos);
 }
@@ -2657,7 +2839,7 @@ function openCrateAuto() {
       <label>Caisses Nitro sur la route<input id="cn" type="number" min="0" max="30" value="0" style="${field}"></label>
       <label>Lignes de fruits Wumpa<input id="cw" type="number" min="0" max="30" value="0" style="${field}"></label>
       <label>Fruits par ligne<input id="cwn" type="number" min="1" max="12" value="5" style="${field}"></label></div>
-    <label style="display:block;margin-bottom:8px"><input type="checkbox" id="crep" checked> Remplacer toutes les caisses actuelles (${crates.length})</label>
+    <label style="display:block;margin-bottom:8px"><input type="checkbox" id="crep" checked> Remplacer toutes les caisses actuelles (${onlyCrates().length})</label>
     <div class="btns" style="justify-content:flex-end"><button id="cno">Annuler</button><button id="cyes" class="primary">Placer</button></div></div>`;
   document.body.appendChild(ov);
   ov.querySelector('#cno').onclick = () => ov.remove();
@@ -2675,8 +2857,8 @@ function openCrateAuto() {
     try {
       const r = await api('/api/crates_auto', { track, paths, ...opt });
       // les caisses d'origine sont reutilisees (meme nom = deplacees) avant d'en ajouter
-      const pool = replace ? crates.map(c => ({ ...c })) : [];
-      const kept = replace ? [] : crates;
+      const pool = replace ? onlyCrates().map(c => ({ ...c })) : [];
+      const kept = replace ? defis() : crates;
       const placed = r.crates.map(c => {
         const k = pool.findIndex(o => o.kind === c.kind && o.name);
         const name = k >= 0 ? pool.splice(k, 1)[0].name : null;
@@ -2719,14 +2901,14 @@ function startChanged() {
   } else if (sel.kind === 'crate') {
     const m = crateGroup.children.find(x => x.userData.index === sel.index);
     if (m) crates[sel.index] = { ...crates[sel.index], pos: m.position.toArray(),
-                                 ...(crates[sel.index].kind === 'wumpa' ? {} : { yaw: m.rotation.z }) };
+                                 ...(noYaw(crates[sel.index].kind) ? {} : { yaw: m.rotation.z }) };
   } else if (sel.kind === 'crateGroup') {
     cratePivot.updateMatrixWorld();
     const D = cratePivot.matrixWorld.clone().multiply(cratePivotStart.matrix.clone().invert()), dyaw = cratePivot.rotation.z;
     for (const s of cratePivotStart.items) {
       const c = crates[s.i]; if (!c) continue;
       if (!(crateRotateEach && gizmo.getMode() === 'rotate')) c.pos = new THREE.Vector3(...s.pos).applyMatrix4(D).toArray();
-      if (c.kind !== 'wumpa') c.yaw = s.yaw + dyaw;       // fruit au sol : sans rotation
+      if (!noYaw(c.kind)) c.yaw = s.yaw + dyaw;       // fruit au sol : sans rotation
     }
     renderCrateMarkers();
   } else if (sel.kind === 'boost') {
@@ -3916,7 +4098,7 @@ async function openRouteCreator() {
                   sections: Math.max(1, Math.min(30, Math.round(+ov.querySelector('#rsec').value || chain.length))),
                   start: guess.source && ov.querySelector('input[name=rstart]:checked')?.value === 'found' ? { pos: guess.pos, yaw: guess.yaw } : null };
     ov.remove();
-    try { status(await createRoute(chain, source, opt), 'ok'); } catch (e) { status('Erreur : ' + e.message, 'err'); }
+    try { const m = await createRoute(chain, source, opt); status(m + await autoDefis(), 'ok'); } catch (e) { status('Erreur : ' + e.message, 'err'); }
   };
 }
 // « Choisir les routes dans le Décor » : mode Decor avec les morceaux deja coches selectionnes, bandeau pour revenir
@@ -4094,7 +4276,7 @@ function showRoutePreview(r, source, opt) {
     const chain = raceChain();
     if (!chain[0]?.transition) { status('Il faut une ligne d\'arrivée reliée aux splines de position', 'err'); return; }
     box.querySelector('#rpgo').disabled = true;
-    try { status(await createRoute(chain, source, { ...opt, sections: chain.length, guide }), 'ok'); }
+    try { const m = await createRoute(chain, source, { ...opt, sections: chain.length, guide }); status(m + await autoDefis(), 'ok'); }
     catch (e) { status('Erreur : ' + e.message, 'err'); box.querySelector('#rpgo').disabled = false; }
   };
 }
@@ -4145,7 +4327,7 @@ async function clearRaceScene() {
   const SEG = 30 * 39.37, LANE = 4 * 39.37, FAR = -100000;          // FAR_BELOW du serveur
   const at = (s, side = 0) => [fin.position[0] + dx * s - dy * side, fin.position[1] + dy * s + dx * side, fin.position[2]];
   const line = (k, side) => [0, 1, 2, 3].map(j => at((k + j / 3) * SEG, side));
-  const n = { crates: crates.length + boosts.length, falls: fallZones.filter(z => !z.deleted).length,
+  const n = { crates: onlyCrates().length + boosts.length, falls: fallZones.filter(z => !z.deleted).length,
               tps: Object.keys(teleporters).length + Object.values(portals).filter(p => !p.deleted).length, below: 0, removed: 0 };
   detachOldBranches(chain);                              // transitions hors du tour : sous la carte
   const kept = new Set();
@@ -4692,7 +4874,7 @@ addEventListener('keydown', e => {
     if (e.key === 'e') { gizmo.setMode('rotate'); applyGizmoAxes(); }
     if (e.key === 'g' || e.key === 'G') $('cdrop')?.click();
     if (e.key === 'Delete') deleteCrates([selected.index]);
-    else if (e.key === 'Insert') { const c = crates[selected.index]; addCrate(c.kind, [c.pos[0] + 575, c.pos[1], c.pos[2]]); crates[crates.length - 1].yaw = c.yaw || 0; renderCrateMarkers(); selectCrate(crates.length - 1); }
+    else if (e.key === 'Insert') duplicateCrate(selected.index);
     else if (e.key === 'Escape') select(null);
     return;
   }
@@ -5322,6 +5504,11 @@ renderer.domElement.addEventListener('pointerup', e => {
 $('vobjects').onchange = () => {
   crateGroup.visible = boostGroup.visible = itemsShown();
   if (!itemsShown() && (selected?.kind === 'crate' || selected?.kind === 'boost')) select(null);
+};
+$('vdefis').onchange = () => {
+  const k = selected?.kind === 'crate' ? [selected.index] : selected?.kind === 'crateGroup' ? selected.indices : [];
+  if (k.some(i => crates[i] && isDefi(crates[i]))) select(null);
+  renderCrateMarkers();
 };
 // Affichage › Parcours / splines IA : splines, transitions et points de reapparition, masques et non cliquables
 $('vroute').onchange = () => {
@@ -6088,15 +6275,17 @@ function crateAutoOptions() {
 async function placeAfterScale() {
   const out = [];
   const paths = racePaths();
-  if (paths.length && crates.length) {
+  // lettres et anneaux : deja deplaces avec l'echelle, remis a la hauteur du jeu
+  if (defis().length) { const n = defis().filter(poseDefi).length; renderCrateMarkers(); out.push(`${n} lettre(s) et anneau(x) reposé(s)`); }
+  if (paths.length && onlyCrates().length) {
     try {
       const r = await api('/api/crates_auto', { track, paths, ...crateAutoOptions() });
-      const pool = crates.map(c => ({ ...c }));                // caisses d'origine reutilisees (meme nom)
-      crates = r.crates.map(c => {
+      const pool = onlyCrates().map(c => ({ ...c }));          // caisses d'origine reutilisees (meme nom)
+      crates = [...defis(), ...r.crates.map(c => {
         const k = pool.findIndex(o => o.kind === c.kind && o.name);
         return { name: k >= 0 ? pool.splice(k, 1)[0].name : null, kind: c.kind, pos: c.pos, yaw: c.yaw || 0 };
-      });
-      out.push(`${crates.length} caisse(s) replacée(s)`);
+      })];
+      out.push(`${onlyCrates().length} caisse(s) replacée(s)`);
     } catch (e) { out.push('caisses non replacées : ' + e.message); }
   }
   // boosters (point au sol), grille (60 po au-dessus du sol, repere decale d'autant), reapparitions (50 po, comme
@@ -7226,7 +7415,8 @@ function sceneModel() {
     { key: 'anims', label: 'Objets animés', color: '#ff9f1c', items: liveOld(animItems).map((it, i) => ({ label: it.name || it.entity,
         sub: 'objet animé' + (it.speed != null ? ` · vitesse ${+(+it.speed).toFixed(2)}` : ''), pos: new THREE.Vector3(...it.pos),
         isSel: () => animSel === i, pick: () => selectAnim(i, true) })) },
-    { key: 'crates', label: 'Caisses et fruits', color: '#ff8a2a', groups: Object.entries(kinds).map(([k, items]) => ({ key: 'c:' + k, label: (CRATE_KINDS[k] || CRATE_KINDS.question)[2], items })) },
+    { key: 'crates', label: 'Caisses et fruits', color: '#ff8a2a', groups: Object.entries(kinds).filter(([k]) => !(k in DEFI_KINDS)).map(([k, items]) => ({ key: 'c:' + k, label: crateInfo(k)[2], items })) },
+    { key: 'defis', label: 'Défis (lettres CTR, anneaux)', color: '#b6ff3c', groups: Object.entries(kinds).filter(([k]) => k in DEFI_KINDS).map(([k, items]) => ({ key: 'c:' + k, label: crateInfo(k)[2], items })) },
     { key: 'boosts', label: 'Boosters', color: '#ffb020', items: liveOld(ofGroup(boostGroup, 'boost', 'booster', selectBoost, 'boost')) },
     // base pas encore generee : zones refaites par la generation, ni affichees ni listees
     { key: 'falls', label: 'Zones de chute', color: '#ff6b6b', items: raceHiddenByBase ? [] : ofGroup(fallGroup, 'fallZone', 'zone de chute', selectFallZone, 'fallZone') },
@@ -10235,6 +10425,7 @@ creator = initCreator({ THREE, TransformControls, scene, camera, orbit, view, re
     const items = r.items ? await placeGeneratedItems(r.items) : '';
     // poses une fois : la base n'en garde plus (sinon reposes a chaque generation si l'Edition n'avait plus de caisse)
     if (r.items) creator?.dropItems('all');
+    const defiMsg = await autoDefis(!defisSaved);        // lettres CTR et anneaux : le long du nouveau parcours
     await saveRace({ killz: r.killz });                  // plancher de chute 30 m sous le sol genere
     // eau profonde (Relief > Remplir d'eau) : zones de chute et points de reapparition tout de suite
     let falls = '';
@@ -10245,7 +10436,7 @@ creator = initCreator({ THREE, TransformControls, scene, camera, orbit, view, re
         falls = ' · chutes : ' + f.report.join(', ');
       } catch (e) { falls = ' · ⚠ chutes dans l\'eau non créées (' + e.message + ') : lance « Chutes et réapparitions »'; }
     }
-    status(`Piste générée et enregistrée : ${r.report.join(' · ')} · ${cleared ? cleared + ' · ' : ''}${msg.replace(/ — vérifie.*$/, '')}${items}${zonesGone}${falls}${lookMsg}. ` +
+    status(`Piste générée et enregistrée : ${r.report.join(' · ')} · ${cleared ? cleared + ' · ' : ''}${msg.replace(/ — vérifie.*$/, '')}${items}${defiMsg}${zonesGone}${falls}${lookMsg}. ` +
            (items ? 'Ensuite : chutes, mini-carte, puis « ▶ Tester ».' : 'Ensuite : caisses, chutes, mini-carte, puis « ▶ Tester ».'), 'ok');
   } });
 // ---- pipeline (2026-11-21) : map complete d'une traite, sans interface ---------------------------------------------
@@ -10294,6 +10485,7 @@ async function runPipeline(p = {}) {
   placeStartBehindChecker(r.start, r.yaw);
   mark('parcours + voies IA');
   if (r.items) { await refreshCollision(true); rep.push(await placeGeneratedItems(r.items)); creator.dropItems('all'); mark('caisses et boosters'); }
+  rep.push((await autoDefis(!defisSaved)).replace(/^ · /, ''));
   await saveRace({ killz: r.killz, nohist: true });
   mark('enregistrement de la course');
   if (r.water_falls) {
@@ -10328,28 +10520,28 @@ async function placeGeneratedItems(it) {
     if (nb) { renderBoostMarkers(); out.push(`${nb} booster(s)`); }
   }
   // caisses calculees au tirage (v2 : celles de l'apercu de la Creation) : posees sur le sol, a leur hauteur de route
-  if (!crates.length && Array.isArray(it.crates)) {
+  if (!onlyCrates().length && Array.isArray(it.crates)) {
     for (const c of it.crates) {
       if (!near(c.pos)) continue;
       const z = groundZ(c.pos[0], c.pos[1], c.pos[2] + 300);
       if (z == null) continue;
       crates.push({ name: null, kind: c.kind, pos: [c.pos[0], c.pos[1], z + crateLift(c.kind)], yaw: c.yaw || 0 });
     }
-    if (crates.length) {
+    if (onlyCrates().length) {
       renderCrateMarkers();
       const n = k => crates.filter(c => c.kind === k).length;
       out.push(`${n('question')} caisse(s) « ? », ${n('fruit')} de fruits, ${n('wumpa')} fruit(s) Wumpa`);
     }
   }
   const paths = racePaths();
-  if (!crates.length && it.crates && !Array.isArray(it.crates) && paths.length) {   // ancien tirage : placement automatique
+  if (!onlyCrates().length && it.crates && !Array.isArray(it.crates) && paths.length) {   // ancien tirage : placement automatique
     try {
       // zones evitees : sauts et boosters prevus, plus les boosters deja sur la piste (gardes) ; ni TNT ni Nitro
       const avoid = [...(it.avoid || []), ...boosts.map(b => [Math.round(b.pos[0]), Math.round(b.pos[1]), Math.round(30 * 39.37)])];
       const r = await api('/api/crates_auto', { track, paths, ...it.crates, tnt: 0, nitro: 0, avoid });
-      crates = r.crates.map(c => ({ name: null, kind: c.kind, pos: c.pos, yaw: c.yaw || 0 }));
+      crates = [...defis(), ...r.crates.map(c => ({ name: null, kind: c.kind, pos: c.pos, yaw: c.yaw || 0 }))];
       try { localStorage.setItem('ctrCrateAuto:' + track, JSON.stringify(it.crates)); } catch {}
-      renderCrateMarkers(); out.push(`${crates.length} caisse(s)`);
+      renderCrateMarkers(); out.push(`${onlyCrates().length} caisse(s)`);
     } catch (e) { out.push('⚠ caisses non placées (' + e.message + ')'); }
   }
   return out.length ? ' · ' + out.join(', ') : '';
@@ -10577,6 +10769,8 @@ function inspectorSelection() {
     if (animSel >= 0) return 'Objet animé';
     return null;
   }
+  const one = selected?.kind === 'crate' ? crates[selected.index] : selected?.kind === 'crateGroup' ? crates[selected.indices[0]] : null;
+  if (one && isDefi(one)) return selected.kind === 'crateGroup' ? 'Défis' : one.kind === 'ring' ? 'Anneau' : 'Lettre CTR';
   if (selected?.kind) return KIND_LABEL[selected.kind] || 'Élément de la course';
   if (selected) return 'Point de spline';
   return editingTransition ? 'Transition' : null;
@@ -10590,7 +10784,7 @@ function syncInspector() {
   else { name = inspectorSelection(); if (!name) { ctx = 'Piste'; name = $('track').selectedOptions[0]?.textContent || track || ''; } }
   const nosel = !creating && ctx === 'Piste', todo = baseNotGenerated();
   const c = nosel ? { decor: decorGroup.children.filter(m => m.visible && !m.userData.deleted && m.userData.obj).length,
-                      base: baseDirtyShown ? creator.sceneList().length : 0, crates: liveOld(crates).length, boosts: liveOld(boosts).length, lights: liveOld(lights).length, anims: liveOld(animItems).length } : {};
+                      base: baseDirtyShown ? creator.sceneList().length : 0, crates: liveOld(onlyCrates()).length, defis: liveOld(defis()).length, boosts: liveOld(boosts).length, lights: liveOld(lights).length, anims: liveOld(animItems).length } : {};
   const sig = [ctx, name, nosel, todo, mapIsCreation(), creator.hasBase, importNeedsCourse(), importedWithoutBase(), ...Object.values(c)].join('|');
   if (sig === insSig) return;
   insSig = sig;
@@ -10613,7 +10807,7 @@ function renderInsEmpty(name, todo, c) {
     : ['', 'Piste du jeu : tu modifies sa map d\'origine.'];
   const row = (l, v) => v ? `<span>${l}</span><span>${v}</span>` : '';
   const rows = row('Objets du décor', c.decor) + row('Objets de la base (à générer)', c.base) + row('Caisses et fruits', c.crates)
-    + row('Boosters', c.boosts) + row('Lumières', c.lights) + row('Objets animés', c.anims);
+    + row('Lettres CTR et anneaux', c.defis) + row('Boosters', c.boosts) + row('Lumières', c.lights) + row('Objets animés', c.anims);
   $('insEmpty').innerHTML = `<div class="card"><div class="ttl" data-noi18n></div><div class="st ${st[0]}">${st[1]}</div>
     <div class="ins"><h4>Sur la map</h4>${rows ? `<div class="cnt">${rows}</div>` : '<div class="note2" style="margin:0">Rien pour l\'instant.</div>'}</div>
     <div class="ins"><h4>Que faire ?</h4><div class="grid2">
@@ -10899,6 +11093,13 @@ const MENUS = [
     { label: '+ TNT', only: 'race', run: clickId('caddt') },
     { label: '+ Nitro', only: 'race', run: clickId('caddn') },
     { label: '+ Fruit Wumpa', only: 'race', run: clickId('caddw') },
+    { label: '🏅 Défis CTR et anneaux', only: 'race', sub: () => [
+      { label: '+ Lettre C', run: () => addDefi('ctr_c', orbit.target.toArray()) },
+      { label: '+ Lettre T', run: () => addDefi('ctr_t', orbit.target.toArray()) },
+      { label: '+ Lettre R', run: () => addDefi('ctr_r', orbit.target.toArray()) },
+      { label: '+ Anneau', run: () => addDefi('ring', orbit.target.toArray()) },
+      '-',
+      { label: 'Placement automatique…', run: () => openDefiAuto() }] },
     { only: 'race', sep: true },
     { label: '⚡ Booster au centre de la vue…', only: 'race', run: addBoostAtView },
     { label: '🌀 Checkpoint téléporteur…', only: 'race', run: () => startCheckpointPick(true) },
@@ -10967,6 +11168,7 @@ const MENUS = [
       run: () => showRoutePreview(lastRoute.r, lastRoute.source, lastRoute.opt) },
     '-',
     { label: '📦 Objets sur la piste', only: 'race', win: 'items' },
+    { label: '🏅 Défis CTR et anneaux', only: 'race', win: 'defis' },
     { label: '⚡ Boosters', only: 'race', win: 'boosts' },
     { label: '🎬 Survol d\'introduction', only: 'race', win: 'flyby' },
     { label: '🔧 Transitions et splines', only: 'race', win: 'advrace' },
@@ -11167,6 +11369,8 @@ async function loadTrack(name, keepCamera) {
     : { grid: startGrid, ps: playerStart, finish: fin && { position: fin.position, yaw: fin.yaw || 0 } }));
   renderStartMarkers();
   crates = (d.crates || []).filter(c => c.kind !== 'boost').map(c => ({ name: c.name, kind: c.kind, pos: c.pos, yaw: c.yaw || 0 }));
+  crates.push(...(d.challenges?.items || []).map(c => ({ yaw: 0, ...c })));
+  defiKinds = d.challenges?.kinds || []; defisSaved = !!d.challenges?.saved; defisLoaded = JSON.stringify(defiPayload()); lastRingTime = RING_TIME;
   boosts = (d.crates || []).filter(c => c.kind === 'boost').map(c => ({ pos: c.pos, yaw: c.yaw || 0, dims: c.dims || [...BOOST_DEFAULT],
                                                                        tilt: c.tilt || [0, 0], free: !!c.free, ...boostDefaults(c),
                                                                        ...(c.obj ? { obj: c.obj } : {}) }));
@@ -11270,6 +11474,8 @@ async function saveRace(extra = {}) {
       crates: [...crates.filter(c => c.kind in CRATE_KINDS),
                ...boosts.map(b => ({ kind: 'boost', pos: b.pos, yaw: b.yaw || 0, tilt: b.tilt || [0, 0], dims: b.dims, color: b.color, speed: b.speed, duration: b.duration, free: !!b.free,
                                      ...(b.obj ? { obj: b.obj } : {}) }))],
+      // lettres CTR et anneaux : envoyes seulement s'ils ont change (fichiers a part)
+      challenges: JSON.stringify(defiPayload()) !== defisLoaded ? defiPayload() : undefined,
       // teleporteurs : envoyes seulement s'ils ont change (le serveur reecrit alors le _Design et le RaceSystem)
       teleporters: JSON.stringify(teleporters) !== teleportersLoaded ? teleporters : undefined,
       portals: JSON.stringify(portals) !== portalsLoaded ? portals : undefined,

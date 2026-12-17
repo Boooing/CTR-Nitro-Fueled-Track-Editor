@@ -10,7 +10,19 @@ Import your own map (OBJ / COLLADA / glTF) or **build one from scratch in the ed
 
 ---
 
-## What's new in v0.9.2
+## What's new in v0.9.3
+
+### CTR Challenge and Ring Rally
+- **C, T, R letters and rings on your tracks**: place them automatically along the course (*Track › 🏅 CTR and ring challenges*), or add, move, turn, duplicate and delete them by hand like the crates (*Add*). *Generate* places them on its own when the track has none.
+- **Time of each ring**: choose how many seconds every ring adds, one by one or for the whole series. The shorter times the game gives when you chain the rings follow in proportion.
+- They can also be edited on the tracks of the game, and they are saved in the map packs (.zip).
+- Rings and letters are **darker where they are hidden** under the ground or behind the scenery, so you can see how deep they sit.
+
+### Fixes
+- **“Bad file descriptor” error** (OSError 9) while installing a track, testing it or fixing conflicts: Windows can refuse for a moment to delete a file. The editor now tries again instead of stopping halfway.
+- Fixing conflicts no longer stops when one model file cannot be deleted.
+
+## What was new in v0.9.2
 
 ### Fixes
 - **Track stuck on the loading screen**: an object from another track (from the library) whose shape or color was changed in the editor kept the original texture of that track, but the editor no longer copied this texture into your track. The game then waited for the file forever. The editor now copies and declares every texture of the game that an edited object still uses. Reinstall the tracks that have such objects.
@@ -486,6 +498,18 @@ Third-party: [three.js](https://threejs.org) (MIT, `ctr_tools/editor/vendor/thre
 Importe ta map (OBJ / COLLADA / glTF) ou **construis-la de zéro dans l'éditeur**, transforme-la en course jouable en quelques clics et ajoute-la au jeu comme **nouvelle piste** ou à la place d'une piste existante : IA, caisses, boosters, réapparitions, mini-carte, images de menu, ta propre musique, lumières et même téléporteurs.
 
 Ce dossier contient l'éditeur seul. **CTR Track Installer**, l'appli à part pour les joueurs, n'en fait pas partie.
+
+### Nouveautés de la v0.9.3
+
+#### Défi CTR et Ring Rally
+- **Lettres C, T, R et anneaux sur tes pistes** : place-les automatiquement le long du parcours (*Piste › 🏅 Défis CTR et anneaux*), ou ajoute-les, déplace-les, tourne-les, duplique-les et supprime-les à la main comme les caisses (*Ajouter*). *Générer* les place tout seul quand la piste n'en a pas.
+- **Temps de chaque anneau** : choisis combien de secondes ajoute chaque anneau, un par un ou pour toute la série. Les temps plus courts que donne le jeu quand on enchaîne les anneaux suivent en proportion.
+- Ils se modifient aussi sur les pistes du jeu, et sont enregistrés dans les packs de map (.zip).
+- Anneaux et lettres sont **plus foncés là où ils sont cachés** sous le sol ou derrière un décor : on voit à quelle profondeur ils sont.
+
+#### Corrections
+- **Erreur « Descripteur non valide »** (OSError 9) pendant l'installation d'une piste, un test ou la correction des conflits : Windows peut refuser un court instant de supprimer un fichier. L'éditeur réessaie maintenant au lieu de s'arrêter au milieu.
+- La correction des conflits ne s'arrête plus quand un fichier de modèle ne peut pas être supprimé.
 
 ### Nouveautés de la v0.9.2
 

@@ -367,6 +367,9 @@ def export_track(track, zf, folder):
             # le booster importe etait remis a plat, sa plaque ne suivait plus le sol (2026-11-11)
             'crates': [{k: c[k] for k in ('kind', 'pos', 'yaw', 'dims', 'tilt', 'color', 'speed', 'duration', 'super') if k in c}
                        for c in tr.get('crates') or []],
+            # lettres CTR et anneaux (2026-12-17)
+            'challenges': [{k: c[k] for k in ('kind', 'pos', 'yaw', 'tilt', 'time') if k in c}
+                           for c in (tr.get('challenges') or {}).get('items') or []],
             'teleporters': {str(names.index(n)): {'pos': tp['pos'], 'yaw': tp['yaw']}
                             for n, tp in (tr.get('teleporters') or {}).items() if n in names and tp.get('pos')},
         }
@@ -801,6 +804,8 @@ def _race_request(track, mp, report):
         if len(crates) < len(race.get('crates') or []):
             report.append(f"{len(race['crates']) - len(crates)} caisse(s) d'un type absent de {track} : ignorées")
         req['crates'] = crates
+    if race.get('challenges') and S.read_challenges(track)['kinds']:      # lettres CTR et anneaux (anciens packs : rien)
+        req['challenges'] = race['challenges']
     # teleporteurs : meme transition (index), sinon la plus proche de celle du pack
     tps = {}
     for k, tp in (race.get('teleporters') or {}).items():

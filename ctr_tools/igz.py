@@ -489,20 +489,27 @@ class IgzFile:
         return {e: ([o for o in ro if co[o] == 1], {m: s for m, s in rm.items() if cm[m] == 1})
                 for e, (ro, rm) in reach.items()}
 
-    def clone_owned(self, entity, new_name, owned, names):
-        """Clone (objets, blocs) propres a une entite ; retourne (copie, [(objet, nom)] racines a ajouter)."""
+    def clone_owned(self, entity, new_name, owned, names, last_mem=None):
+        """Clone (objets, blocs) propres a une entite ; retourne (copie, [(objet, nom)] racines a ajouter).
+        last_mem (fiche avec un script, 2026-12-17) : blocs copies AVANT les objets, celui-ci en dernier. La taille des
+        parametres d'un script se lit « jusqu'a l'objet suivant » (reachable) : en fin de fichier, sans objet derriere,
+        la lecture debordait sur les blocs voisins."""
         old_name = names.get(entity)
         clone_o, clone_m = sorted(owned[0]), owned[1]
         omap, mmap = {}, {}
-        for o in clone_o:
-            omap[o] = self.clone_object(o)
-        for m, s in sorted(clone_m.items()):
+        if last_mem is None:
+            for o in clone_o:
+                omap[o] = self.clone_object(o)
+        for m, s in sorted(clone_m.items(), key=lambda p: (p[0] == last_mem, p[0])):
             new = self.alloc(max(s, 1), 16)
             sb, so = self._loc(m)
             db, do = self._loc(new)
             db[do:do + s] = sb[so:so + s]
             self._copy_marks(m, s, new)
             mmap[m] = new
+        if last_mem is not None:
+            for o in clone_o:
+                omap[o] = self.clone_object(o)
         # re-cablage des pointeurs dans toutes les copies
         spans = [(n, self.size_of(self.objects[n])) for n in omap.values()] + \
                 [(n, clone_m[m]) for m, n in mmap.items()]

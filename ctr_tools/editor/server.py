@@ -57,6 +57,7 @@ import weather  # noqa: E402
 import havok_anim  # noqa: E402
 import pkg_manifest  # noqa: E402
 import powerup  # noqa: E402
+import challenges  # noqa: E402
 import progress  # noqa: E402
 import minimap  # noqa: E402
 import music  # noqa: E402
@@ -252,6 +253,7 @@ def load_track(track):
         crates = read_track_crates(track)
     except KeyError:
         crates = []
+    chal = read_challenges(track)
     cols = iter(boost_colors(track))                   # couleur de la plaque au sol de chaque booster
     free = iter(read_boost_free(track))                # case « posé au sol et aligné » decochee
     objs = iter(read_boost_objects(track))             # booster lie a un objet du decor : sans plaque (2026-11-27)
@@ -266,7 +268,7 @@ def load_track(track):
             c['free'] = next(free, False)
     return {'track': track, 'source': src, 'saved': src.startswith(OUT_DIR), 'splines': splines,
             'transitions': transitions, 'forks': rs['fork_checkers'], 'player_starts': rs['player_starts'],
-            'starting_splines': starting, 'start_grid': grid, 'player_start': player_start, 'crates': crates,
+            'starting_splines': starting, 'start_grid': grid, 'player_start': player_start, 'crates': crates, 'challenges': chal,
             'teleporters': teleporters_of(track, ed), 'portals': portals_of(track, ed), 'flyby': flyby_info(track), 'original_start': original_start(track),
             'collision': load_collision(track), 'fall_zones': read_fall_zones(track), 'cam_zones': read_cam_zones(track),
             'grav_zones': read_grav_zones(track), 'secret_doors': read_secret_doors(track), 'ai_total_max': ai_total_max(track),
@@ -1807,6 +1809,53 @@ def crates_auto(req):
     return {'crates': out, 'report': rep}
 
 
+# -- defis (2026-12-17) : lettres du Defi CTR (_Race_Token) et anneaux du Ring Rally (_ModeRRace) --------------------
+def read_challenges(track):
+    """{'items': lettres + anneaux (version enregistree sinon d'origine), 'kinds': types modifiables sur cette piste,
+    'saved': deja regles dans l'editeur}. Fichier absent (arenes, anciennes pistes) : types absents de 'kinds'."""
+    out = {'items': [], 'kinds': [], 'saved': False}
+    for logical, reader, kinds in ((challenges.token_file(track), challenges.read_letters, challenges.LETTERS),
+                                   (challenges.ring_file(track), challenges.read_rings, (challenges.RING,))):
+        try:
+            data, src = base_file(track, logical)
+            out['items'] += reader(data)
+        except KeyError:
+            continue
+        out['kinds'] += kinds
+        out['saved'] = out['saved'] or src == saved_path(logical)
+    return out
+
+
+def write_challenges(track, want):
+    """Lettres et anneaux refaits depuis l'original (seuls les fichiers qui changent sont ecrits). -> rapport"""
+    cur, rep = read_challenges(track), []
+    want = [{'kind': w['kind'], 'name': w.get('name'), 'pos': [round(float(v), 2) for v in w['pos'][:3]],
+             **({'yaw': round(float(w.get('yaw') or 0.0), 5), 'tilt': [round(float(v), 5) for v in (w.get('tilt') or [0.0, 0.0])[:2]],
+                 'time': challenges.clean_time(w.get('time'))} if w['kind'] == challenges.RING else {})}
+            for w in want if w.get('kind') in cur['kinds']]
+    if any(not math.isfinite(v) for w in want for v in w['pos'] + [w.get('yaw', 0.0)] + w.get('tilt', [])):
+        raise ValueError('position d\'anneau ou de lettre invalide')
+    key = lambda lst: [(c['kind'], [round(v, 1) for v in c['pos']], [round(v, 3) for v in [c.get('yaw', 0.0)] + c.get('tilt', [])], c.get('time')) for c in lst]
+    for logical, writer, kinds in ((challenges.token_file(track), challenges.write_letters, challenges.LETTERS),
+                                   (challenges.ring_file(track), challenges.write_rings, (challenges.RING,))):
+        a, b = [c for c in cur['items'] if c['kind'] in kinds], [w for w in want if w['kind'] in kinds]
+        if kinds[0] not in cur['kinds'] or sorted(key(a)) == sorted(key(b)):
+            continue
+        z, msg = writer(pak_tool.read_latest(ARCHIVES, logical, track_pak(track))[0], b)
+        safe_compact(track, logical, z)
+        z.save(saved_path(logical))
+        rep.append(msg)
+    return rep
+
+
+def challenges_auto(req):
+    """Placement automatique : req = {track, paths, rings, group, gap (po), time, letters, with_rings}."""
+    out, rep = challenges.auto_place(ground_for(req['track']), req['paths'], rings=int(req.get('rings', 30)), group=int(req.get('group', 3)),
+                                     gap=max(100.0, float(req.get('gap', 787))), time=challenges.clean_time(req.get('time')),
+                                     letters=bool(req.get('letters', True)), with_rings=bool(req.get('with_rings', True)))
+    return {'items': out, 'report': rep}
+
+
 _aggressive_ok = {}
 
 
@@ -2454,6 +2503,9 @@ def save_track(req):
                                          if not isinstance(c.get('obj'), dict)])
         if vis and vis != 'aucun booster':
             report.append(vis)
+
+    if req.get('challenges') is not None:                # lettres CTR et anneaux (envoyes seulement s'ils ont change)
+        report += write_challenges(track, req['challenges'])
 
     # splines de depart : choix de l'utilisateur (meme nombre d'emplacements que le fichier), puis
     # remplacement de celles qui n'existent plus par les IA qui suivent la ligne d'arrivee
@@ -3931,7 +3983,7 @@ def history_dir(track):
 def _tracked_files(track):
     """Fichiers enregistres d'une piste : (nom dans la copie, chemin courant)."""
     names = [race_file(track), ttr_file(track), collision_file(track), start_finish.design_file(track),
-             start_finish.main_map_file(track), powerup.powerup_file(track)] + list(art_files(track))
+             start_finish.main_map_file(track), powerup.powerup_file(track)] + list(challenges.files(track)) + list(art_files(track))
     names += [_logical_case(track, p) for files in move_away_files(track).values() for p in files]
     names += [lighting_file(track)] if lighting_file(track) not in names else []
     names += minimap_logicals(track)
@@ -8834,7 +8886,7 @@ def minimap_logicals(track):
 # Chaque controle peut porter une correction : 'fix' (automatique, sur la version ENREGISTREE, dans l'historique :
 # « Annuler » la defait) ou 'ui' (ouvre l'outil a utiliser dans l'editeur). Ordre de « Tout corriger » : les fichiers
 # dont dependent les suivants d'abord (la mini-carte, dessinee d'apres le parcours, en dernier).
-FIX_ORDER = ['occlusion', 'sky', 'splines', 'transitions', 'grid', 'crates', 'boosters', 'falls', 'minimap', 'flyby', 'texmax']
+FIX_ORDER = ['occlusion', 'sky', 'splines', 'transitions', 'grid', 'crates', 'challenges', 'boosters', 'falls', 'minimap', 'flyby', 'texmax']
 # -- hauteur des splines (parcours et IA) au-dessus de la route ----------------------------------------
 # Mesure sur la courbe suivie (Catmull-Rom entre les points), par rapport a la route memorisee (« Creer le parcours »)
 # sinon au sol. Splines generees : position sur la route (0), IA 2 m au-dessus. Jeu d'origine : creux jusqu'a -3,7 m,
@@ -8990,7 +9042,7 @@ def fix_spline_heights(track):
 
 FIX_LABELS = {'occlusion': 'Retirer les zones d\'occultation', 'sky': 'Appliquer un ciel',
               'transitions': 'Replacer sur le parcours',
-              'grid': 'Replacer la grille derrière la ligne', 'crates': 'Tout poser au sol',
+              'grid': 'Replacer la grille derrière la ligne', 'crates': 'Tout poser au sol', 'challenges': 'Placer les défis',
               'boosters': 'Refaire les plaques des boosters', 'falls': 'Refaire chutes et réapparitions',
               'minimap': 'Générer la mini-carte', 'splines': 'Poser les splines sur la route',
               'flyby': 'Générer le survol', 'texmax': 'Textures en 1024 maximum'}
@@ -9074,6 +9126,37 @@ def fix_crates(track):
     return f'caisses : {n} reposée(s) sur le sol'
 
 
+def fix_challenges(track):
+    """Lettres CTR et anneaux replaces le long du parcours enregistre (reglages par defaut)."""
+    path, _ = race_path_points(track)
+    out, rep = challenges.auto_place(ground_for(track), [path], rings=challenges.default_rings(path))
+    write_challenges(track, out)
+    return f'défis : {rep}'
+
+
+def check_challenges(track, add):
+    """Lettres et anneaux loin du parcours (piste creee : encore aux places de Crash Cove), lettre manquante."""
+    ch = read_challenges(track)
+    if not ch['kinds']:
+        return
+    path = np.asarray(race_path_points(track)[0], float)[:, :2]
+    far = lambda c: np.linalg.norm(path - np.asarray(c['pos'][:2]), axis=1).min() > 80 * 39.37
+    letters, rings = [c for c in ch['items'] if c['kind'] != 'ring'], [c for c in ch['items'] if c['kind'] == 'ring']
+    off = sum(map(far, rings))
+    off_l = sum(map(far, letters))
+    if (rings and off > len(rings) / 2) or off_l == 3:
+        add('attention', 'Défis', f'{off} anneau(x) et {off_l} lettre(s) CTR loin du parcours (places de la piste d\'origine) '
+                                  '→ « Placer les défis »', fix='challenges')
+        return
+    miss = [k[-1].upper() for k in challenges.LETTERS if k in ch['kinds'] and not any(c['kind'] == k for c in letters)]
+    if miss:
+        add('attention', 'Défis', f'lettre(s) {", ".join(miss)} absente(s) : le Défi CTR ne pourra pas être réussi')
+    if not rings and 'ring' in ch['kinds']:
+        add('attention', 'Défis', 'aucun anneau : le mode Anneaux n\'aura pas de temps à gagner')
+    if not miss and rings:
+        add('ok', 'Défis', f'lettres C, T, R et {len(rings)} anneau(x) sur la piste')
+
+
 def fix_boosters(track):
     """Plaques au sol refaites d'apres les boosters (comme un enregistrement en mode Course)."""
     save_track({'track': track, 'splines': {}, 'transitions': {}, 'crates': load_track(track)['crates']})
@@ -9105,7 +9188,7 @@ def fix_occlusion(track):
     return 'zones d\'occultation de l\'ancienne piste retirées'
 
 
-FIXES = {'splines': fix_spline_heights, 'transitions': fix_transitions, 'grid': fix_grid, 'crates': fix_crates, 'boosters': fix_boosters, 'sky': fix_sky, 'occlusion': fix_occlusion,
+FIXES = {'splines': fix_spline_heights, 'transitions': fix_transitions, 'grid': fix_grid, 'crates': fix_crates, 'challenges': fix_challenges, 'boosters': fix_boosters, 'sky': fix_sky, 'occlusion': fix_occlusion,
          'falls': lambda t: '; '.join(auto_falls({'track': t}).get('report') or ['chutes et réapparitions refaites']),
          'minimap': lambda t: generate_minimap(t)['report'][0], 'flyby': fix_flyby, 'texmax': fix_texmax}
 
@@ -9431,6 +9514,7 @@ def _preinstall_check(track):
                                     f'les prendre, sauf pendant un saut')
     if box and not buried and not floating and not void:
         add('ok', 'Caisses', f'{len(box)} caisse(s) posées sur le sol')
+    check_challenges(track, add)
     boosts = [c for c in crates if c['kind'] == 'boost']
     if boosts:
         art = main_art(track)
@@ -9930,7 +10014,7 @@ def install_plan(track):
         except Exception:  # noqa: BLE001 - parcours absent : l'ancienne image reste
             traceback.print_exc()
     for logical in (race_file(track), ttr_file(track), collision_file(track), start_finish.design_file(track),
-                    start_finish.main_map_file(track), powerup.powerup_file(track)) + tuple(art_files(track)) \
+                    start_finish.main_map_file(track), powerup.powerup_file(track)) + challenges.files(track) + tuple(art_files(track)) \
             + tuple(dict.fromkeys(moved_away_logicals(track) + [lighting_file(track)])) + tuple(minimap_logicals(track)):
         p = saved_path(logical)
         if not os.path.exists(p):
@@ -11043,6 +11127,17 @@ def creator_reseat(track, old, new, crates):
         report.append(f'ajouts d\'Édition reposés sur le nouveau sol : {n_obj} objet(s), {n_cr} caisse(s) / booster(s)')
     if nb:
         report.append(f'{nb} booster(s) gardé(s)')
+    chal = read_challenges(track)                            # lettres CTR et anneaux deja regles : reposes aussi
+    if chal['saved'] and old is not None:
+        n_ch = 0
+        for c in chal['items']:
+            nz = reseat_z(old, new, *c['pos'])
+            if nz is not None and abs(nz - c['pos'][2]) > 1.0:
+                c['pos'] = [c['pos'][0], c['pos'][1], round(nz, 2)]
+                n_ch += 1
+        if n_ch:
+            write_challenges(track, chal['items'])
+            report.append(f'{n_ch} anneau(x) / lettre(s) reposé(s) sur le nouveau sol')
     return report
 
 
@@ -11335,10 +11430,14 @@ def fix_conflicts(req):
         drop = [k for k in found['stale_gen']['models'] if k in reg and k not in used]
         for k in drop:
             del reg[k]
-            if os.path.basename(k).lower() not in others and os.path.exists(custom_model_path(k)):
-                os.remove(custom_model_path(k))
         if drop:
             save_custom_models(track, reg)
+        for k in drop:                                 # en dernier : un fichier impossible a supprimer reste, sans gener
+            if os.path.basename(k).lower() not in others and os.path.exists(custom_model_path(k)):
+                try:
+                    os.remove(custom_model_path(k))
+                except OSError:
+                    traceback.print_exc()
     labels = {'stale_gen': 'ancienne génération', 'dup_sown': 'décor en double', 'dup_exact': 'objets superposés',
               'missing_model': 'modèle introuvable'}
     for cid in ('stale_gen', 'dup_sown', 'dup_exact', 'missing_model'):
@@ -12248,7 +12347,7 @@ def menu_track_delete(req):
 def reset_track(track, what='all'):
     removed = []
     groups = {'race': (race_file(track), ttr_file(track), start_finish.design_file(track), start_finish.main_map_file(track),
-                       powerup.powerup_file(track)) + tuple(minimap_logicals(track)) + tuple(menu_logicals(track).values()),
+                       powerup.powerup_file(track)) + challenges.files(track) + tuple(minimap_logicals(track)) + tuple(menu_logicals(track).values()),
               'decor': tuple(art_files(track)) + (collision_file(track),) + tuple(moved_away_logicals(track))}
     targets = groups['race'] + groups['decor'] if what == 'all' else groups[what]
     if what in ('all', 'decor') and os.path.exists(links_path(track)):
@@ -12450,7 +12549,7 @@ class Handler(BaseHTTPRequestHandler):
                        '/api/newmap': 'Nouvelle map', '/api/undo_save': 'Annulation',
                        '/api/undo_saves': 'Retour en arrière', '/api/remove_step': "Suppression d'une étape",
                        '/api/gen_ai_splines': 'Génération des splines IA', '/api/route_layout': 'Création du parcours',
-                       '/api/crates_auto': 'Placement des caisses', '/api/check': 'Vérification avant installation', '/api/sky_check': 'Vérification du ciel',
+                       '/api/crates_auto': 'Placement des caisses', '/api/challenges_auto': 'Placement des défis', '/api/check': 'Vérification avant installation', '/api/sky_check': 'Vérification du ciel',
                        '/api/alpha_textures': 'Analyse des textures', '/api/set_alpha_textures': 'Transparence des textures',
                        '/api/minimap': 'Mini-carte', '/api/folder_scan': 'Analyse du dossier',
                        '/api/import_folder': 'Import du dossier', '/api/export_obj': 'Export OBJ',
@@ -12520,6 +12619,7 @@ class Handler(BaseHTTPRequestHandler):
                       '/api/gen_ai_splines': lambda: gen_ai_splines(req),
                       '/api/route_layout': lambda: route_layout(req),
                       '/api/crates_auto': lambda: crates_auto(req),
+                      '/api/challenges_auto': lambda: challenges_auto(req),
                       '/api/check': lambda: preinstall_check(req['track']),
                       '/api/sky_check': lambda: {'items': [{'level': l, 'text': t, 'fix': f} for l, t, f in sky_report(req['track'])]},
                       '/api/alpha_textures': lambda: alpha_texture_list(req['track']),
