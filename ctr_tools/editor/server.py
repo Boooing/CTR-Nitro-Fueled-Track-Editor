@@ -11504,7 +11504,9 @@ def create_build(req):
     with open(creator_path(track), 'w') as f:                # json.dumps : encodeur en C (2026-11-21, vitesse)
         f.write(json.dumps({'points': pts, 'branches': branches, 'closed': bool(req.get('closed')), 'ground_z': ground_z, 'kit': kit, 'terrain': terrain,
                             'barriers': barriers, 'marks': marks, 'signs': req.get('signs') or {}, 'props': req.get('props') or [],
-                            'waters': waters, 'water_falls': info['water_falls']},   # zones de chute de l'eau profonde (auto_falls)
+                            'waters': waters, 'water_falls': info['water_falls'],   # zones de chute de l'eau profonde (auto_falls)
+                            # onglet Courbe de la Creation (2026-12-22) : points de la courbe, retouches possibles a la reouverture
+                            **({'curve': req['curve']} if isinstance(req.get('curve'), dict) else {})},
                            separators=(',', ':')))
     # map vide : tout le decor et le sol d'origine retires, creation precedente supprimee ; wipe (« Repartir de
     # zéro ») : aussi tous les ajouts faits dans Edition (imports, objets de la bibliotheque, copies)

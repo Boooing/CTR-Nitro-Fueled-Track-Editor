@@ -831,7 +831,7 @@
    <!-- 2026-11-20 : « trop de choix, menu enorme » -> rubriques repliables (etat garde dans le navigateur) -->
    <details class="dsec" data-sec="race"><summary>Piste</summary>
     <label title="Caisses, fruits Wumpa et boosters posés sur la piste"><input type="checkbox" id="vobjects" checked> Objets</label>
-    <label title="Lettres C, T, R du Défi CTR et anneaux du Ring Rally"><input type="checkbox" id="vdefis" checked> Défis (lettres CTR, anneaux)</label>
+    <label title="Lettres C, T, R du Défi CTR et anneaux du Ring Rally"><input type="checkbox" id="vdefis"> Défis (lettres CTR, anneaux)</label>
     <label title="Splines de position et IA, transitions, points de réapparition"><input type="checkbox" id="vroute" checked> Parcours / splines IA</label>
     <div data-only="race">
     <label title="Boîtes rouges : un kart qui y entre réapparaît. Clique une zone pour la déplacer (W), la redimensionner (R) ou la supprimer (Suppr)">
@@ -1589,10 +1589,13 @@ function poseDefi(c) {
   if (c.kind === 'ring') { const t = groundTilt(c.pos, c.yaw || 0); c.tilt = [0, Math.abs(t[1]) > 8 / DEG ? t[1] : 0]; }
   return true;
 }
+// Affichage › Défis : decoche au depart (2026-12-22, demande utilisateur), coche tout seul des qu'on les ajoute, les
+// place ou ouvre leur fenetre pour les modifier
+function showDefis() { if (!$('vdefis').checked) { $('vdefis').checked = true; renderCrateMarkers(); } }
 // lettre deja sur la piste : selectionnee, pas doublee (le defi en compte une de chaque)
 function addDefi(kind, pos, more = {}) {
   if (!defiKinds.includes(kind)) { status('Cette piste n\'a pas de fichier de défi à modifier', 'err'); return; }
-  $('vdefis').checked = true;
+  showDefis();
   if (isLetter(kind)) {
     const k = crates.findIndex(c => c.kind === kind);
     if (k >= 0) { selectCrate(k); focusOn(crates[k].pos); status('Cette lettre est déjà sur la piste (une seule de chaque) : sélectionnée, déplace-la (W)'); return; }
@@ -1752,7 +1755,7 @@ function renderDefisPanel() {
   const here = () => orbit.target.toArray();
   box.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => addDefi(b.dataset.dl, here()));
   $('daddr').onclick = () => addDefi('ring', here());
-  $('dallr').onclick = () => { $('vdefis').checked = true; selectCrates(crates.map((c, i) => c.kind === 'ring' ? i : -1).filter(i => i >= 0)); };
+  $('dallr').onclick = () => { showDefis(); selectCrates(crates.map((c, i) => c.kind === 'ring' ? i : -1).filter(i => i >= 0)); };
   $('dauto').onclick = openDefiAuto;
   $('dground').onclick = () => { const l = defis(), n = l.filter(poseDefi).length; select(null); renderCrateMarkers(); markDirty();
     status(`${n}/${l.length} lettre(s) et anneau(x) reposé(s) sur le sol`); };
@@ -1812,7 +1815,7 @@ function openDefiAuto() {
     const opt = { letters: q('dal').checked, with_rings: q('dar').checked, rings: +q('dan').value || 30, group: +q('dag').value || 3, gap: (+q('das').value || 20) * 39.37, time };
     ov.remove();
     if (!opt.letters && !opt.with_rings) return;
-    status('Mesure de la route et placement des défis…'); $('vdefis').checked = true;
+    status('Mesure de la route et placement des défis…'); showDefis();
     try { const rep = await placeDefis(opt); lastRingTime = time; status(`Défis placés : ${rep} — vérifie puis enregistre (Ctrl+Z pour annuler)`, 'ok'); }
     catch (e) { status('Erreur : ' + e.message, 'err'); }
   };
@@ -11004,6 +11007,7 @@ function openWin(name) {
   layoutPanels();
   $('scenebtn').classList.toggle('on', name === 'scene');
   if (name === 'scene') renderScene();
+  if (name === 'defis') showDefis();                     // fenetre des defis : lettres et anneaux affiches
 }
 function closeWin() { winOpen = null; document.querySelectorAll('#side details.sec').forEach(s => s.classList.remove('shown')); layoutPanels(); $('scenebtn').classList.remove('on'); }
 // « Objets de la scene » : fermee au demarrage (2026-11-23, demande utilisateur) ; ouverte / fermee ensuite par le bouton Scene

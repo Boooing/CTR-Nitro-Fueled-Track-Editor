@@ -10,7 +10,19 @@ Import your own map (OBJ / COLLADA / glTF) or **build one from scratch in the ed
 
 ---
 
-## What's new in v0.9.3
+## What's new in v0.9.4
+
+### Draw the road with points
+- New **✏ Curve** tab in the *Road* tool, next to *Driving* and *Pieces* (idea from GitHub issue #5): instead of driving the paver, the road follows a closed loop through points that you move in the 3D view.
+- Start from an **⭕ Oval loop**, or use **↻ From the road** to put points along a road you already drove (about one every 120 m) and reshape it.
+- Drag a point to move it, click the line to add a point, **Delete** to remove the chosen point, **R / F** to raise or lower it (Shift: 5 m). The green point is the start: **🏁 Start here** moves it, **⇄ Reverse the direction** turns the race around. The road width is set in the same tab.
+- Parts to check are shown in orange: turn too tight, slope too steep, crossing at the same height (raise one of the two passages to make a bridge) or road off the terrain.
+- The road is made of ordinary paver points: *Generate*, *Edges*, *Bridge* and the scenery work as before. Ctrl+Z undoes each change, and the curve is saved with the track.
+
+### View
+- *View › Challenges (CTR letters, rings)* is now **off by default**. It turns on by itself when you add or place letters and rings, or open the *CTR and ring challenges* window to edit them.
+
+## What was new in v0.9.3
 
 ### CTR Challenge and Ring Rally
 - **C, T, R letters and rings on your tracks**: place them automatically along the course (*Track › 🏅 CTR and ring challenges*), or add, move, turn, duplicate and delete them by hand like the crates (*Add*). *Generate* places them on its own when the track has none.
@@ -498,6 +510,18 @@ Third-party: [three.js](https://threejs.org) (MIT, `ctr_tools/editor/vendor/thre
 Importe ta map (OBJ / COLLADA / glTF) ou **construis-la de zéro dans l'éditeur**, transforme-la en course jouable en quelques clics et ajoute-la au jeu comme **nouvelle piste** ou à la place d'une piste existante : IA, caisses, boosters, réapparitions, mini-carte, images de menu, ta propre musique, lumières et même téléporteurs.
 
 Ce dossier contient l'éditeur seul. **CTR Track Installer**, l'appli à part pour les joueurs, n'en fait pas partie.
+
+### Nouveautés de la v0.9.4
+
+#### Tracer la route avec des points
+- Nouvel onglet **✏ Courbe** dans l'outil *Route*, à côté de *Conduite* et *Pièces* (idée du signalement GitHub n°5) : au lieu de conduire le paveur, la route suit une boucle fermée qui passe par des points qu'on déplace dans la vue 3D.
+- Pars d'une **⭕ Boucle ovale**, ou utilise **↻ Depuis la route** pour mettre des points sur une route déjà conduite (environ un tous les 120 m) et la retoucher.
+- Glisse un point pour le déplacer, clique sur la ligne pour ajouter un point, **Suppr** pour retirer le point choisi, **R / F** pour le monter ou le descendre (Maj : 5 m). Le point vert est le départ : **🏁 Départ ici** le déplace, **⇄ Inverser le sens** retourne la course. La largeur de la route se règle dans le même onglet.
+- Les parties à revoir sont en orange : virage trop serré, pente trop forte, croisement à la même hauteur (monte un des deux passages pour faire un pont) ou route hors du terrain.
+- La route est faite de points ordinaires du paveur : *Générer*, *Bords*, *Pont* et le décor marchent comme avant. Ctrl+Z annule chaque geste, et la courbe est enregistrée avec la piste.
+
+#### Affichage
+- *Affichage › Défis (lettres CTR, anneaux)* est maintenant **décoché au départ**. Il se coche tout seul quand tu ajoutes ou places des lettres et des anneaux, ou quand tu ouvres la fenêtre *Défis CTR et anneaux* pour les modifier.
 
 ### Nouveautés de la v0.9.3
 

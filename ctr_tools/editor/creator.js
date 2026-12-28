@@ -460,7 +460,7 @@ export function initCreator(ctx) {
     </div>
     <div id="crroute">
       <!-- 2026-11-13 : trois onglets (l'utilisateur trouvait la colonne Route trop chargee) -->
-      <div class="crsub" style="margin-top:8px"><button id="crrtdrive">🚗 Conduite</button><button id="crrtpieces">🧩 Pièces</button><button id="crrtset">⚙ Réglages</button></div>
+      <div class="crsub" style="margin-top:8px"><button id="crrtdrive">🚗 Conduite</button><button id="crrtpieces">🧩 Pièces</button><button id="crrtcurve" title="Tracer la route avec des points qu'on déplace, au lieu de conduire le paveur">✏ Courbe</button><button id="crrtset">⚙ Réglages</button></div>
       <div id="crrpdrive">
       <details class="crhelp" style="margin-top:0"><summary>ℹ Comment faire</summary><div class="note">Conduis le paveur : la route se pose derrière lui. Ferme la boucle en revenant dans le cercle vert.</div></details>
       <div class="crcard">
@@ -496,6 +496,20 @@ export function initCreator(ctx) {
       <div id="crpinfo" class="note" style="font-size:12px;margin:2px 0 6px"></div>
       <button id="crpgo" class="primary" style="width:100%">🧩 Poser la pièce</button>
       </div>
+      </div>
+      <div id="crrpcurve" hidden>
+      <details class="crhelp" style="margin-top:0"><summary>ℹ Comment faire</summary><div class="note">La route suit une boucle qui passe par les points. Glisse un point pour le déplacer, clique sur la ligne pour ajouter un point, Suppr pour retirer le point choisi, R / F pour le monter ou le descendre (Maj : 5 m). Le point vert est le départ. Clic droit : tourner la vue, molette : zoom.</div>
+      <div class="note">Une partie en orange est à revoir : virage trop serré, pente trop forte, croisement à la même hauteur (monte un des deux passages pour faire un pont) ou route hors du terrain.</div></details>
+      <div class="crcard">
+      <div style="display:flex;gap:4px;margin-bottom:6px"><button id="crcvoval" style="flex:1" title="Remplace la route par une boucle ovale, au centre du terrain">⭕ Boucle ovale</button><button id="crcvfit" style="flex:1" title="Met des points le long de la route actuelle (environ un tous les 120 m) pour la retoucher ici">↻ Depuis la route</button></div>
+      <label style="display:block;margin-bottom:6px">Largeur : <b id="crcvwv"></b> m<input id="crcvw" type="range" min="${W_MIN / IN}" max="${W_MAX / IN}" step="1" style="width:100%"></label>
+      <div id="crcvinfo" class="note" style="font-size:12px"></div>
+      </div>
+      <div class="crcard" id="crcvsel" hidden><h4 id="crcvname"></h4>
+      <label style="display:block;margin-bottom:6px" title="Hauteur de la route à ce point, au-dessus du sol de départ. Touches R / F">Hauteur : <b id="crcvhv"></b> m<input id="crcvh" type="range" min="-40" max="120" step="1" style="width:100%"></label>
+      <div style="display:flex;gap:4px"><button id="crcvstart" style="flex:1" title="La course part de ce point">🏁 Départ ici</button><button id="crcvdel" style="flex:1" title="Touche Suppr">🗑 Retirer</button></div>
+      </div>
+      <button id="crcvrev" style="width:100%;margin-top:6px" title="La course roule dans l'autre sens">⇄ Inverser le sens</button>
       </div>
       <div id="crrpset" hidden>
       <div class="crcard"><h4>🖌 Marquage au sol</h4>
@@ -2588,7 +2602,7 @@ export function initCreator(ctx) {
   };
   const draftData = () => {
     const d = { at: Date.now(), cat: CAT_VERSION, points: S.points, branches: S.branches, closed: S.closed, ground_z: S.groundZ, start: S.points.length <= 1 ? S.start : undefined, width: S.width, barriers: $('crbar').value, marks: S.marks, signs: S.signs, rnd: S.rndCode || undefined, look: S.rndLook || undefined, fresh: S.rndFresh || undefined, items: S.items || undefined, props: S.props, waters: S.waters, kit: $('crkit').value, sel: [...S.sel], far: +$('crpfar').value,
-                terrain: packFull(S.terrain) };
+                terrain: packFull(S.terrain), curve: cvValid(S.curve) ? S.curve : undefined };
     return d;
   };
   const closeR = () => Math.max(CLOSE_DIST, S.width * 0.8);
@@ -2602,7 +2616,7 @@ export function initCreator(ctx) {
     const T = S.terrain;
     return { meta: JSON.stringify({ points: S.points, branches: S.branches, closed: S.closed, width: S.width, barriers: $('crbar').value, marks: S.marks, signs: S.signs,
                                     kit: $('crkit').value, sel: [...S.sel], far: $('crpfar').value, props: S.props, waters: S.waters,
-                                    t: T && [T.x0, T.y0, T.cell, T.n, T.size] }),
+                                    t: T && [T.x0, T.y0, T.cell, T.n, T.size], curve: S.curve || null }),
              h: T?.h.slice(), paint: T?.paint.slice(), dig: T?.dig?.slice(), aih: T?.aih?.slice(), clay: clay.snapshot() };
   }
   const sameArr = (a, b) => a === b || (a && b && a.length === b.length && a.every((v, i) => v === b[i]));
@@ -2645,6 +2659,7 @@ export function initCreator(ctx) {
     const si = S.propSelP ? S.props.indexOf(S.propSelP) : -1;
     S.points = m.points; S.branches = m.branches || []; S.closed = m.closed; S.props = m.props; S.sel = new Set(m.sel);
     S.propSelP = si >= 0 && S.props[si] ? S.props[si] : null;
+    S.curve = cvValid(m.curve) ? m.curve : null; S.cvSel = -1; S.cvDrag = null; clearTimeout(S.cvT);   // onglet Courbe
     if (!S.propSelP) selectProp(null);
     S.waters = m.waters || []; if (S.waterSel >= S.waters.length) S.waterSel = -1;
     $('crbar').value = m.barriers; $('crpfar').value = m.far; $('crpfarv').textContent = m.far;
@@ -2660,7 +2675,7 @@ export function initCreator(ctx) {
     S.terrainDirty = S.dirtyT = false;
     clay.setSnap(s.clay);
     refreshTerrainMesh(); rebuild(); renderProps(); if (S.edgeSel) placeEdge();
-    writeDraft(); histButtons();
+    writeDraft(); histButtons(); if (cvOn()) cvPreview();
   }
   function undo() {
     if (tc?.dragging || S.brushing) return;
@@ -3201,6 +3216,7 @@ export function initCreator(ctx) {
     }
     if (t - (S.ghostAt || 0) > 120) { S.ghostAt = t; updateGhost(); updateJoin(); }   // apercu de la piece speciale devant le kart
     if (S.pickStart) return;                                 // placement du kart en cours : il ne roule pas
+    if (S.routeTab === 'curve') return;                      // onglet Courbe : la route se trace aux points
     const k = S.keys;
     let fwd = (k.has('ArrowUp') || k.has('KeyW') || k.has('KeyZ')) ? 1 : 0;
     let rev = (k.has('ArrowDown') || k.has('KeyS')) ? 1 : 0;
@@ -3578,18 +3594,298 @@ export function initCreator(ctx) {
     status(r.branch ? `Fourche posée : ${Math.round(r.pts.length * STEP / IN)} m, deux routes qui se rejoignent` : `Pièce posée : ${Math.round(r.pts.length * STEP / IN)} m de route`, 'ok');
   }
   for (const b of panel.querySelectorAll('[data-piece]')) b.onclick = () => { piece.kind = b.dataset.piece; pieceUI(); };
-  // onglets de la colonne Route : Conduite / Pieces / Reglages (memorise) ; l'apercu jaune seulement sur l'onglet Pieces
+  // ---- onglet « Courbe » (2026-12-22, suggestion GitHub n°5) : la route tracee par des points qu'on deplace, au lieu de
+  // conduire le paveur. Boucle fermee (spline de Catmull-Rom centripete par les points), reechantillonnee tous les 4 m en
+  // points ordinaires du paveur : generation, sauts, Bords, Pont s'y appliquent sans rien de plus. S.curve = { pts: [[x, y,
+  // h]] (h : hauteur au-dessus du sol de depart, pouces), sig } ; sig = empreinte de la route posee par la courbe (route
+  // changee autrement ensuite : prevenir). Virages trop serres, pentes trop fortes, croisements a la meme hauteur et
+  // sorties du terrain : en orange, la route est quand meme posee. Pendant un glisser : la ligne seule, la route au lacher ----
+  const CV_MIN = 3, CV_HMIN = -40 * IN, CV_HMAX = 120 * IN;
+  const curveGroup = new THREE.Group(); curveGroup.visible = false; group.add(curveGroup);
+  const cvLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false }));
+  cvLine.renderOrder = 32; cvLine.frustumCulled = false; curveGroup.add(cvLine);
+  const cvDotGeo = new THREE.SphereGeometry(1, 16, 12);
+  const cvMat = c => new THREE.MeshBasicMaterial({ color: c, depthTest: false });
+  const CV_MATS = { pt: cvMat(0xffffff), start: cvMat(0x4cd964), sel: cvMat(0xffd23a) };
+  const cvDots = new THREE.Group(); curveGroup.add(cvDots);
+  // parties a revoir : petites boules orange (la ligne ne fait qu'un pixel de large ; THREE.Points ne s'affichait pas ici)
+  const cvBad = new THREE.Group(); curveGroup.add(cvBad);
+  const CV_BAD_MAT = cvMat(0xff8a1a);
+  const cvOn = () => S.active && S.mode === 'route' && S.routeTab === 'curve';
+  const cvValid = c => c && Array.isArray(c.pts) && c.pts.length >= CV_MIN && c.pts.every(p => Array.isArray(p) && p.length >= 3 && p.every(Number.isFinite));
+  // empreinte de la route (toutes les valeurs de tous les points) : la route a-t-elle change depuis la courbe ?
+  const cvSig = () => { let h = S.points.length; for (const p of S.points) for (const v of p) h = (Math.imul(h, 31) + Math.round((+v || 0) * 10)) | 0; return h; };
+  const cvStale = () => !!S.curve && S.curve.sig !== cvSig();
+  // spline fermee par les points (x, y, h), echantillonnee finement : [{x, y, h, seg}] (seg : point de depart du troncon)
+  function cvSpline(C) {
+    const n = C.length, out = [], tj = (a, b) => Math.max(1e-3, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])));
+    for (let i = 0; i < n; i++) {
+      const P = [C[(i - 1 + n) % n], C[i], C[(i + 1) % n], C[(i + 2) % n]];
+      const t1 = tj(P[0], P[1]), t2 = t1 + tj(P[1], P[2]), t3 = t2 + tj(P[2], P[3]);
+      const per = Math.max(8, Math.ceil(Math.hypot(P[2][0] - P[1][0], P[2][1] - P[1][1]) / (STEP / 2)));
+      for (let k = 0; k < per; k++) {
+        const t = t1 + (t2 - t1) * k / per, q = [0, 0, 0];
+        for (let d = 0; d < 3; d++) {
+          const A1 = ((t1 - t) * P[0][d] + t * P[1][d]) / t1;
+          const A2 = ((t2 - t) * P[1][d] + (t - t1) * P[2][d]) / (t2 - t1);
+          const A3 = ((t3 - t) * P[2][d] + (t - t2) * P[3][d]) / (t3 - t2);
+          const B1 = ((t2 - t) * A1 + t * A2) / t2;
+          const B2 = ((t3 - t) * A2 + (t - t1) * A3) / (t3 - t1);
+          q[d] = ((t2 - t) * B1 + (t - t1) * B2) / (t2 - t1);
+        }
+        out.push({ x: q[0], y: q[1], h: q[2], seg: i });
+      }
+    }
+    return out;
+  }
+  // points de route tous les ~4 m le long de la boucle (pas ajuste pour que le tour se referme juste) : [[x, y, h]]
+  function cvResample(D) {
+    const m = D.length, acc = [0];
+    for (let i = 1; i <= m; i++) { const a = D[i - 1], b = D[i % m]; acc.push(acc[i - 1] + Math.hypot(b.x - a.x, b.y - a.y)); }
+    const L = acc[m], n = Math.max(8, Math.round(L / STEP)), pts = [];
+    for (let k = 0, j = 0; k < n; k++) {
+      const s = L * k / n; while (j < m - 1 && acc[j + 1] < s) j++;
+      const a = D[j], b = D[(j + 1) % m], u = (s - acc[j]) / ((acc[j + 1] - acc[j]) || 1);
+      pts.push([a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.h + (b.h - a.h) * u]);
+    }
+    return { pts, L };
+  }
+  // defauts de la route : virage plus serre que le paveur, pente > 28 %, croisement a moins de 7 m de hauteur, hors du terrain
+  function cvCheck(R, W) {
+    const n = R.length, bad = new Uint8Array(n), why = new Set(), T = S.terrain;
+    for (let i = 0; i < n; i++) {
+      const sl = Math.abs(R[(i + 1) % n][2] - R[i][2]) / STEP, r = circR(R[(i - 2 + n) % n], R[i], R[(i + 2) % n]);
+      if (sl > SLOPE_MAX * 1.02) { bad[i] = 1; why.add('pente trop forte'); }
+      else if (r < rMinAt(sl) * 0.98 || r < W * 0.45) { bad[i] = 1; why.add('virage trop serré'); }
+      if (T) { const e = (T.n - 1) * T.cell, m = W / 2;
+        if (R[i][0] < T.x0 + m || R[i][1] < T.y0 + m || R[i][0] > T.x0 + e - m || R[i][1] > T.y0 + e - m) { bad[i] = 1; why.add('hors du terrain'); } }
+    }
+    const far = 8 + Math.ceil(1.5 * W / STEP);
+    for (let i = 0; i < n; i++) for (let j = i + far; j < n; j++) {
+      if (n - (j - i) <= far) break;
+      if (Math.abs(R[i][0] - R[j][0]) < W && Math.abs(R[i][1] - R[j][1]) < W && Math.hypot(R[i][0] - R[j][0], R[i][1] - R[j][1]) < W
+          && Math.abs(R[i][2] - R[j][2]) < 7 * IN) { bad[i] = bad[j] = 1; why.add('croisement à la même hauteur'); }
+    }
+    let zones = 0; for (let i = 0; i < n; i++) if (bad[i] && !bad[(i - 1 + n) % n]) zones++;
+    if (!zones && bad[0]) zones = 1;                              // toute la boucle en defaut
+    return { bad, zones, why: [...why] };
+  }
+  function cvDraw(R, chk) {
+    const n = R.length, pos = new Float32Array((n + 1) * 3), col = new Float32Array((n + 1) * 3);
+    for (let k = 0; k <= n; k++) {
+      const i = k % n, b = chk.bad[i];
+      pos.set([R[i][0], R[i][1], S.groundZ + R[i][2] + 3 * IN], k * 3);
+      col.set(b ? [1, 0.55, 0.1] : [0.3, 0.85, 1], k * 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    cvLine.geometry.dispose(); cvLine.geometry = g;
+    cvBad.clear();
+    const rb = Math.max(2.5 * IN, S.width * 0.06);
+    for (let i = 0; i < n; i++) if (chk.bad[i]) {
+      const b = new THREE.Mesh(cvDotGeo, CV_BAD_MAT); b.position.set(R[i][0], R[i][1], S.groundZ + R[i][2] + 3 * IN);
+      b.scale.setScalar(rb); b.renderOrder = 34; b.raycast = () => {}; cvBad.add(b);
+    }
+    cvDots.clear();
+    const r = Math.max(5 * IN, S.width * 0.12);
+    // poignee orange quand la route a revoir passe tout pres (virage serre forme a ce point : la boule le cachait)
+    const near = p => { let bi = 0, bd = Infinity; for (let i = 0; i < n; i++) { const d = (R[i][0] - p[0]) ** 2 + (R[i][1] - p[1]) ** 2; if (d < bd) { bd = d; bi = i; } }
+      for (let k = -6; k <= 6; k++) if (chk.bad[(bi + k + n) % n]) return true; return false; };
+    S.curve.pts.forEach((p, i) => {
+      const d = new THREE.Mesh(cvDotGeo, i === S.cvSel ? CV_MATS.sel : near(p) ? CV_BAD_MAT : i === 0 ? CV_MATS.start : CV_MATS.pt);
+      d.position.set(p[0], p[1], S.groundZ + p[2] + 4 * IN); d.scale.setScalar(i === S.cvSel ? r * 1.25 : r);
+      d.renderOrder = 33; d.raycast = () => {}; cvDots.add(d);
+    });
+  }
+  // ligne et points recalcules (sans toucher a la route) ; garde l'echantillonnage pour les clics
+  function cvPreview() {
+    if (!cvValid(S.curve)) { cvLine.visible = false; cvDots.clear(); S.cvD = null; S.cvLast = null; cvPanel(); return; }
+    const D = cvSpline(S.curve.pts), { pts, L } = cvResample(D), chk = cvCheck(pts, S.width);
+    S.cvD = D; S.cvLast = { L, n: pts.length, chk }; cvLine.visible = true; cvDraw(pts, chk); cvPanel();
+    return { pts, chk };
+  }
+  // route posee d'apres la courbe : points ordinaires du paveur, boucle fermee, depart au 1er point
+  function cvApply() {
+    clearTimeout(S.cvT); S.cvT = 0;
+    const r = cvPreview(); if (!r) return;
+    const { pts } = r, W = S.width;
+    S.points = pts.map(p => [p[0], p[1], S.groundZ + p[2], W, 0]);
+    S.branches = []; S.closed = true; S.back = 0;
+    S.start = { pos: [pts[0][0], pts[0][1]], yaw: Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]) };
+    S.curve.sig = cvSig();
+    S.paveFull = true; S.terrainDirty = true;
+    placeFromPoints(); rebuild(); saveDraft(); cvPanel();
+  }
+  const cvLater = () => { clearTimeout(S.cvT); S.cvT = setTimeout(cvApply, 450); };
+  function cvPanel() {
+    const C = cvValid(S.curve) ? S.curve.pts : null, sel = C && S.cvSel >= 0 && S.cvSel < C.length ? S.cvSel : -1;
+    $('crcvw').value = String(Math.round(S.width / IN)); $('crcvwv').textContent = Math.round(S.width / IN);
+    $('crcvsel').hidden = sel < 0; $('crcvrev').disabled = !C;
+    if (sel >= 0) {
+      $('crcvname').textContent = sel === 0 ? `Point 1 / ${C.length} (départ)` : `Point ${sel + 1} / ${C.length}`;
+      const h = Math.round(C[sel][2] / IN); $('crcvh').value = String(h); $('crcvhv').textContent = h;
+      $('crcvstart').disabled = sel === 0; $('crcvdel').disabled = C.length <= CV_MIN;
+    }
+    const L = S.cvLast;
+    let html = !C ? 'Pas encore de courbe : pars d\'une boucle ovale, ou mets des points sur la route actuelle.'
+      : `Longueur : <b>${Math.round(L.L / IN)} m</b> · ${C.length} points`;
+    if (C && L.chk.zones) html += `<br><span style="color:#ffa64d">⚠ ${L.chk.zones} endroit(s) à revoir (en orange) : ${L.chk.why.map(w => `<span>${w}</span>`).join(', ')}</span>`;
+    if (C && cvStale()) html += '<br><span style="color:#ffa64d">⚠ La route a été changée depuis (paveur, pièces, Bords…) : bouger un point la recalcule d\'après la courbe et efface ces changements.</span>';
+    $('crcvinfo').innerHTML = html;
+  }
+  // vue de haut sur toute la courbe (ou le terrain)
+  function cvFrame() {
+    const C = cvValid(S.curve) ? S.curve.pts : null, T = S.terrain;
+    let x0, y0, x1, y1;
+    if (C) { x0 = Math.min(...C.map(p => p[0])); x1 = Math.max(...C.map(p => p[0])); y0 = Math.min(...C.map(p => p[1])); y1 = Math.max(...C.map(p => p[1])); }
+    else if (T) { const e = (T.n - 1) * T.cell; x0 = T.x0; y0 = T.y0; x1 = T.x0 + e; y1 = T.y0 + e; }
+    else return;
+    const c = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, S.groundZ), ext = Math.max(x1 - x0, y1 - y0, 200 * IN);
+    orbit.target.copy(c); camera.up.set(0, 0, 1); camera.position.set(c.x, c.y - ext * 0.55, c.z + ext * 1.05); camera.lookAt(c); orbit.update?.();
+  }
+  // onglet Courbe montre / cache : ligne et points, paveur cache, camera libre (pas de poursuite)
+  function cvSync() {
+    const on = cvOn(), was = !!S.cvWasOn;
+    S.cvWasOn = on; curveGroup.visible = on;
+    if (S.mode === 'route') paver.visible = !on;
+    if (on) {
+      if (S.cvDrag) S.cvDrag = null;
+      S.chase = false; orbit.enabled = true; cvPreview();
+      if (!was) cvFrame();
+    } else {
+      renderer.domElement.style.cursor = '';
+      if (was && S.mode === 'route' && S.active && !S.pickStart) { S.chase = true; orbit.enabled = false; }
+    }
+  }
+  const cvAsk = async q => S.points.length <= 1 || await ask(q);
+  $('crcvoval').onclick = async () => {
+    const T = S.terrain; if (!T) return;
+    if (!(await cvAsk('Remplacer la route actuelle par une boucle ovale ? (Ctrl+Z pour revenir)'))) return;
+    // ellipse de 8 points, depart en bas au milieu de la ligne droite, sens inverse des aiguilles d'une montre
+    const e = (T.n - 1) * T.cell, cx = T.x0 + e / 2, cy = T.y0 + e / 2, a = Math.min(320 * IN, e * 0.3), b = a * 0.55;
+    S.curve = { pts: Array.from({ length: 8 }, (_, k) => { const t = -Math.PI / 2 + k * Math.PI / 4; return [cx + a * Math.cos(t), cy + b * Math.sin(t), 0]; }), sig: 0 };
+    S.cvSel = -1; cvApply(); cvFrame();
+    status('Boucle ovale posée : glisse les points, clique sur la ligne pour en ajouter (Ctrl+Z pour annuler)', 'ok');
+  };
+  $('crcvfit').onclick = async () => {
+    const P = S.points, n = P.length;
+    if (n < 8) { status('Trace d\'abord une route (ou pars d\'une boucle ovale)', 'err'); return; }
+    if (!(await ask('Mettre des points le long de la route actuelle ? La route sera ensuite recalculée d\'après eux : sauts, pièces, routes secondaires et retouches des Bords sont perdus. (Ctrl+Z pour revenir)'))) return;
+    let L = 0; for (let i = 1; i < n; i++) L += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+    const N = Math.max(4, Math.min(80, Math.round(L / (120 * IN)))), C = [];
+    for (let k = 0; k < N; k++) { const q = P[Math.min(n - 1, Math.round(k * n / N))]; C.push([q[0], q[1], effZ(q) - S.groundZ]); }
+    S.curve = { pts: C, sig: 0 }; S.cvSel = -1; cvApply(); cvFrame();
+    status(`${N} points posés le long de la route : glisse-les pour la retoucher (Ctrl+Z pour annuler)`, 'ok');
+  };
+  $('crcvw').oninput = e => { setWidth(+e.target.value * IN); if (cvValid(S.curve)) cvPreview(); else cvPanel(); };
+  $('crcvw').onchange = () => { if (cvValid(S.curve)) cvApply(); };
+  $('crcvh').oninput = e => {
+    const C = S.curve?.pts; if (!C || S.cvSel < 0) return;
+    C[S.cvSel][2] = Math.max(CV_HMIN, Math.min(CV_HMAX, +e.target.value * IN)); cvPreview();
+  };
+  $('crcvh').onchange = () => cvApply();
+  $('crcvstart').onclick = () => {
+    const C = S.curve?.pts; if (!C || S.cvSel <= 0) return;
+    S.curve.pts = [...C.slice(S.cvSel), ...C.slice(0, S.cvSel)]; S.cvSel = 0; cvApply();
+    status('Le départ est maintenant à ce point', 'ok');
+  };
+  function cvDelete() {
+    const C = S.curve?.pts; if (!C || S.cvSel < 0) { status('Clique d\'abord sur un point'); return; }
+    if (C.length <= CV_MIN) { status(`Il faut au moins ${CV_MIN} points`, 'err'); return; }
+    C.splice(S.cvSel, 1); S.cvSel = -1; cvApply();
+    status('Point retiré (Ctrl+Z pour annuler)', 'ok');
+  }
+  $('crcvdel').onclick = cvDelete;
+  $('crcvrev').onclick = () => {
+    const C = S.curve?.pts; if (!C) return;
+    S.curve.pts = [C[0], ...C.slice(1).reverse()];
+    if (S.cvSel > 0) S.cvSel = C.length - S.cvSel;
+    cvApply(); status('Sens de la course inversé', 'ok');
+  };
+  // souris : point sous le curseur (a l'ecran, 16 px) ; sinon clic sur la ligne (10 px) = nouveau point a cet endroit
+  const cvScreen = (x, y, z) => {
+    const v = new THREE.Vector3(x, y, z).project(camera), b = renderer.domElement.getBoundingClientRect();
+    return v.z > 1 || v.z < -1 ? null : [b.left + (v.x + 1) / 2 * b.width, b.top + (1 - v.y) / 2 * b.height];
+  };
+  function cvNear(e, R) {
+    let best = -1, bd = R;
+    S.curve.pts.forEach((p, i) => { const s = cvScreen(p[0], p[1], S.groundZ + p[2] + 4 * IN);
+      if (s) { const d = Math.hypot(s[0] - e.clientX, s[1] - e.clientY); if (d < bd) { bd = d; best = i; } } });
+    return best;
+  }
+  const cvRay = e => {
+    const b = renderer.domElement.getBoundingClientRect(), r = new THREE.Raycaster();
+    r.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), camera);
+    return r.ray;
+  };
+  view.addEventListener('pointerdown', e => {
+    if (!cvOn() || e.button !== 0 || e.target !== renderer.domElement || !cvValid(S.curve)) return;
+    const C = S.curve.pts;
+    let i = cvNear(e, 16), added = false;
+    if (i < 0 && S.cvD) {
+      let bs = null, bd = 10;
+      for (const q of S.cvD) { const s = cvScreen(q.x, q.y, S.groundZ + q.h + 3 * IN); if (s) { const d = Math.hypot(s[0] - e.clientX, s[1] - e.clientY); if (d < bd) { bd = d; bs = q; } } }
+      if (bs) { C.splice(bs.seg + 1, 0, [bs.x, bs.y, bs.h]); i = bs.seg + 1; added = true; }
+    }
+    if (i < 0) { if (S.cvSel >= 0) { S.cvSel = -1; cvPreview(); } return; }   // a cote : la vue tourne comme d'habitude
+    S.cvSel = i;
+    const p = C[i], at = new THREE.Vector3(p[0], p[1], S.groundZ + p[2]);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 0, 1), at);
+    const hit = cvRay(e).intersectPlane(plane, new THREE.Vector3());
+    S.cvDrag = { i, plane, moved: added, off: hit ? [p[0] - hit.x, p[1] - hit.y] : [0, 0] };
+    orbit.enabled = false; renderer.domElement.setPointerCapture?.(e.pointerId);
+    cvPreview();
+    if (added) status('Point ajouté : glisse-le où tu veux');
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  view.addEventListener('pointermove', e => {
+    if (!cvOn() || !cvValid(S.curve)) return;
+    const g = S.cvDrag;
+    if (!g) { if (e.target === renderer.domElement) renderer.domElement.style.cursor = cvNear(e, 16) >= 0 ? 'grab' : ''; return; }
+    const hit = cvRay(e).intersectPlane(g.plane, new THREE.Vector3());
+    if (hit) {
+      const T = S.terrain, p = S.curve.pts[g.i];
+      let x = hit.x + g.off[0], y = hit.y + g.off[1];
+      if (T) { const ex = (T.n - 1) * T.cell, m = S.width / 2; x = Math.max(T.x0 + m, Math.min(T.x0 + ex - m, x)); y = Math.max(T.y0 + m, Math.min(T.y0 + ex - m, y)); }
+      p[0] = x; p[1] = y; g.moved = true;
+      if (!S.cvRaf) S.cvRaf = requestAnimationFrame(() => { S.cvRaf = 0; if (cvValid(S.curve)) cvPreview(); });
+    }
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  const cvUp = e => {
+    const g = S.cvDrag; if (!g) return;
+    S.cvDrag = null; orbit.enabled = true;
+    if (g.moved) cvApply(); else cvPreview();
+    e?.stopImmediatePropagation?.();
+  };
+  view.addEventListener('pointerup', cvUp, true);
+  view.addEventListener('click', e => { if (cvOn() && e.target === renderer.domElement) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  addEventListener('keydown', e => {
+    if (!cvOn() || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const C = cvValid(S.curve) ? S.curve.pts : null;
+    if (e.key === 'Delete' || e.key === 'Backspace') cvDelete();
+    else if ((e.code === 'KeyR' || e.code === 'KeyF') && C && S.cvSel >= 0) {
+      const p = C[S.cvSel];
+      p[2] = Math.max(CV_HMIN, Math.min(CV_HMAX, Math.round(p[2] / IN + (e.code === 'KeyR' ? 1 : -1) * (e.shiftKey ? 5 : 1)) * IN));
+      cvPreview(); cvLater();
+    } else if (e.key === 'Escape' && S.cvSel >= 0) { S.cvSel = -1; cvPreview(); }
+    else if (DRIVE.has(e.code) || e.key === 'Enter' || e.code === 'KeyB' || e.code === 'KeyU' || e.code === 'KeyC') { /* paveur : rien dans cet onglet */ }
+    else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  // onglets de la colonne Route : Conduite / Pieces / Courbe / Reglages (memorise) ; l'apercu jaune seulement sur l'onglet Pieces
   const ROUTE_TAB_KEY = 'ctr_creator_routetab';
   function setRouteTab(t) {
-    S.routeTab = ['drive', 'pieces', 'set'].includes(t) ? t : 'drive';
+    S.routeTab = ['drive', 'pieces', 'curve', 'set'].includes(t) ? t : 'drive';
     try { localStorage.setItem(ROUTE_TAB_KEY, S.routeTab); } catch (e) { /* sans importance */ }
-    for (const [k, b, p] of [['drive', 'crrtdrive', 'crrpdrive'], ['pieces', 'crrtpieces', 'crrppieces'], ['set', 'crrtset', 'crrpset']]) {
+    for (const [k, b, p] of [['drive', 'crrtdrive', 'crrpdrive'], ['pieces', 'crrtpieces', 'crrppieces'], ['curve', 'crrtcurve', 'crrpcurve'], ['set', 'crrtset', 'crrpset']]) {
       $(b).classList.toggle('primary', S.routeTab === k); $(p).hidden = S.routeTab !== k;
     }
-    updateGhost(true);
+    updateGhost(true); cvSync();
   }
   $('crrtdrive').onclick = () => setRouteTab('drive');
   $('crrtpieces').onclick = () => setRouteTab('pieces');
+  $('crrtcurve').onclick = () => setRouteTab('curve');
   $('crrtset').onclick = () => setRouteTab('set');
   for (const w of ['a', 'b', 'c']) $('crp' + w).oninput = e => { (piece.v[piece.kind] ??= {})[w] = +e.target.value; pieceUI(); };
   $('crpleft').onclick = () => { piece.dir = 1; pieceUI(); };
@@ -4454,7 +4750,7 @@ export function initCreator(ctx) {
     clay.unpack(null);                                           // pate : plus de retouches de l'ancienne base
     S.props = []; S.waters = []; S.waterSel = -1;
     setWidth(W);
-    S.branches = [];
+    S.branches = []; S.curve = null;                             // route aleatoire : plus de courbe
     S.points = Q.map((p, i) => {
       const q = [p[0], p[1], S.groundZ + H[i], wd[i], gap[i]];
       const up = Math.round(Math.abs(us[i]));
@@ -4928,6 +5224,8 @@ export function initCreator(ctx) {
            : m === 'props' ? 'Décor : clic gauche maintenu pour semer ou effacer des objets (clic droit : tourner la vue)'
            : m === 'paint' ? 'Peinture : clic gauche maintenu pour peindre le sol (clic droit : tourner la vue)'
                            : 'Relief : clic gauche maintenu pour sculpter (clic droit : tourner la vue)');
+    if (m === 'route' && S.routeTab === 'curve' && m !== was) status('Courbe : glisse les points, clique sur la ligne pour en ajouter (Suppr : retirer, R / F : monter / descendre)');
+    cvSync();
   }
   function restoreButtons() {
     if (S.savedButtons) { orbit.mouseButtons = S.savedButtons; S.savedButtons = null; }
@@ -4950,19 +5248,19 @@ export function initCreator(ctx) {
   const DRIVE = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyZ', 'KeyS', 'KeyA', 'KeyQ', 'KeyD',
                          'KeyR', 'KeyF', 'KeyT', 'KeyG', 'ShiftLeft', 'ShiftRight', 'Space']);
   addEventListener('keydown', e => {
-    if (!S.active || S.mode !== 'route' || e.code !== 'KeyB' || e.repeat || typing(e) || e.ctrlKey || e.metaKey) return;
+    if (!S.active || S.mode !== 'route' || S.routeTab === 'curve' || e.code !== 'KeyB' || e.repeat || typing(e) || e.ctrlKey || e.metaKey) return;
     setTalus(S.noTalus);                                     // bascule
     status(S.noTalus ? 'Route suivante : sans talus (pont)' : 'Route suivante : avec talus');
     e.preventDefault(); e.stopImmediatePropagation();
   }, true);
   addEventListener('keydown', e => {
-    if (!S.active || S.mode !== 'route' || e.code !== 'KeyU' || e.repeat || typing(e) || e.ctrlKey || e.metaKey) return;
+    if (!S.active || S.mode !== 'route' || S.routeTab === 'curve' || e.code !== 'KeyU' || e.repeat || typing(e) || e.ctrlKey || e.metaKey) return;
     toggleTunnel();
     e.preventDefault(); e.stopImmediatePropagation();
   }, true);
   const typing = e => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'range';
   addEventListener('keydown', e => {
-    if (!S.active || S.mode !== 'route' || typing(e) || e.ctrlKey || e.metaKey) return;
+    if (!S.active || S.mode !== 'route' || S.routeTab === 'curve' || typing(e) || e.ctrlKey || e.metaKey) return;
     if (DRIVE.has(e.code)) S.keys.add(e.code);
     else if (e.key === '+' || e.code === 'NumpadAdd' || e.key === '=') setWidth(S.width + IN);
     else if (e.key === '-' || e.code === 'NumpadSubtract') setWidth(S.width - IN);
@@ -5827,7 +6125,7 @@ export function initCreator(ctx) {
     } else if (hasRoad && !(await ask('Supprimer tout le tracé et recommencer au départ ?'))) return;
     if (all) {
       S.props = []; T.h.fill(0); T.paint.fill(0); T.dig?.fill(0); T.aih?.fill(0);
-      S.points = S.points.slice(0, 1); S.branches = [];       // sol recalcule sans l'ancienne route, avant de reposer le kart dessus
+      S.points = S.points.slice(0, 1); S.branches = []; S.curve = null;       // sol recalcule sans l'ancienne route, avant de reposer le kart dessus
       refreshTerrainMesh();
     }
     resetPaver();
@@ -5854,7 +6152,7 @@ export function initCreator(ctx) {
     const T = S.terrain;
     S.props = []; S.waters = []; S.waterSel = -1; S.items = null; S.rndCode = ''; S.rndLook = null; S.rndFresh = false;
     T.h.fill(0); T.paint.fill(0); T.dig?.fill(0); T.aih?.fill(0);
-    S.points = S.points.slice(0, 1); S.branches = [];
+    S.points = S.points.slice(0, 1); S.branches = []; S.curve = null;
     resetPaver(); refreshTerrainMesh(); rebuild(); renderProps(); renderWater(); renderItems();
     histReset(); clearTimeout(draftTimer); draftTimer = 0;
     // brouillon vide gardé sur le SERVEUR seulement (copie du navigateur retiree) : « ↶ Annuler » remet celui d'avant
@@ -5880,7 +6178,7 @@ export function initCreator(ctx) {
   // objets reposes en quelques secondes sur le sol deja genere, au lieu de tout regenerer. true : traite (ou annule)
   const buildReq = (track, extra = {}) => ({ track, points: S.points, branches: (S.branches || []).filter(branchOk), closed: S.closed, ground_z: S.groundZ, kit: $('crkit').value,
                                               barriers: $('crbar').value, marks: S.marks, signs: S.signs, props: S.props, waters: S.waters,
-                                              terrain: packFull(S.terrain), ...extra });
+                                              terrain: packFull(S.terrain), curve: cvValid(S.curve) ? S.curve : undefined, ...extra });
   async function fastApply() {
     let r;
     try { r = await api('/api/creator_props_apply', buildReq(getTrack(), { props: [], dry: true })); } catch (e) { return false; }
@@ -6087,6 +6385,7 @@ export function initCreator(ctx) {
     S.rndCode = typeof src?.rnd === 'string' ? src.rnd : '';      // code de la piste aleatoire (propose a la reouverture)
     S.rndLook = src?.look && typeof src.look === 'object' ? src.look : null;   // ciel / meteo tires, poses a la generation
     S.rndFresh = !!src?.fresh;                                     // ajouts d'Edition a retirer a la generation
+    S.curve = cvValid(src?.curve) ? { pts: src.curve.pts, sig: src.curve.sig } : null; S.cvSel = -1;   // onglet Courbe
     S.items = src?.items && Array.isArray(src.items.boosts) ? src.items : null;   // caisses / boosters a poser (piste aleatoire)
     setBlend(Number.isFinite(src?.terrain?.blend) ? src.terrain.blend : BLEND_DEF);
     setFade(Number.isFinite(src?.terrain?.fade) ? src.terrain.fade : FADE_DEF);
