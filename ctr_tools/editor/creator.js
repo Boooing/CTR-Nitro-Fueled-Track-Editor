@@ -6712,6 +6712,7 @@ export function initCreator(ctx) {
            extSelect, extDeselect, extInfo, extDelete, extDuplicate, extSet,
            get generated() { return S.loadedTrack === getTrack() && !!S.generated; },
            get hasRoute() { return S.loadedTrack === getTrack() && S.points?.length > 1; },
+           get closed() { return S.loadedTrack === getTrack() && !!S.closed; },
            get lengthM() { return S.loadedTrack === getTrack() && S.points?.length > 1 ? Math.round(length() / IN) : 0; },
            clearBase, saveBaseToServer, forget, generateNow, randomBase: (c, o) => randomTrack(c, o), parseCode: c => parseRndCode(c), previewParts, sceneList, propsInRect, extDrop, extHide, extUnhideAll, get hiddenBase() { return propHidden.size; }, extMultiStart, extMultiApply, extMultiEnd, extMultiMarks, extMultiDelete, extMultiClear,
            extDragStart: () => propDragStart(), extDrag: m => propDrag(m), extDragEnd: () => { propDragEnd(); extEdited(); }, histTimes, openRandom: () => openRandomDialog(),

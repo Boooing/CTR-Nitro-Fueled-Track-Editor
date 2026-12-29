@@ -880,8 +880,17 @@ def import_map(zf, folder, track, report):
     if amb is None and mp.get('own_sky') and track != mp.get('source_track'):
         amb = {'preset': 'day', 'values': {}, 'sky': mp['source_track']}
     if amb:
+        sky = amb.get('sky') or ''
+        # ciel d'une piste absente ici (2026-12-29 : pack T915 au ciel de T908_Custom_Map, piste creee sur un autre PC) :
+        # l'import continue avec le ciel d'origine au lieu d'echouer
+        if sky == S.SKYIMG_KEY and not S.skyimg_meta(track):    # ciel fait depuis une image : pas dans le pack
+            report.append('ciel fait depuis une image : pas dans le pack, ciel d\'origine de la piste gardé')
+            sky = ''
+        elif sky and sky != S.SKYIMG_KEY and sky not in {s['key'] for s in S.sky_catalog()}:
+            report.append(f'ciel de « {sky} » absent de ce jeu : ciel d\'origine de la piste gardé (Habillage › Ambiance pour en choisir un)')
+            sky = ''
         S.set_ambiance({'track': track, 'preset': amb.get('preset', 'day'), 'values': amb.get('values') or {},
-                        'sky': amb.get('sky') or ''})
+                        'sky': sky})
     if mp.get('weather'):
         S.set_weather({'track': track, **mp['weather']})
     light = mp.get('light') or {}

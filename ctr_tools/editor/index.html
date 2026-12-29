@@ -10680,6 +10680,13 @@ $('gentrack').onclick = async () => {
     if (c < 0) return;
   }
   if (!creator.loaded) { await openCreator(); if (!creator.loaded) return; }
+  if (creator.busy && addedObjects()) {                  // route pas fermee, mais des objets ajoutes : le parcours
+    const c = await choose('La route du paveur n\'est pas fermée : il n\'y a pas de base à générer.\n\nTa map a des objets importés : '
+      + 'crée plutôt son parcours depuis sa route (départ, sens de la course, IA). Pour générer une base, ferme d\'abord la boucle (outil Route).',
+      ['🏁 Créer le parcours', 'Annuler']);
+    if (c === 0) startCourseCreation();
+    return;
+  }
   if (creator.busy) { status('Ferme d\'abord la boucle de la route (outil Route) pour pouvoir générer la piste', 'err'); return; }
   creator.generate();
 };
@@ -11394,6 +11401,7 @@ async function loadTrack(name, keepCamera) {
   camZones = (d.cam_zones || []).map(z => ({ ...z, pos: [...z.pos], dims: [...z.dims] }));
   camZonesLoaded = JSON.stringify(camZones);
   courseDone = d.course_done !== false;
+  objCourse = d.course_done === true;
   aiTotalMax = d.ai_total_max || 36;
   gravZones = (d.grav_zones || []).map(z => ({ ...z, pos: [...z.pos], dims: [...z.dims] }));
   gravZonesLoaded = JSON.stringify(gravZones);
@@ -12567,7 +12575,11 @@ function showCheck(r, withInstall) {
 // map IMPORTEE (2026-11-16) : son propre modele (pas le sol / la route generes par la Creation) ; sans base generee ni route
 // tracee, il n'y a rien a generer : l'etape suivante est « Créer le parcours » depuis sa route (importNeedsCourse)
 const hasImportedMap = () => (decor?.added || []).some(g => g.kind === 'import' && !String(g.key).startsWith('imp:Createur'));
-const importedWithoutBase = () => hasImportedMap() && !creator?.generated && !creator?.hasRoute;
+// 2026-12-29 : route du paveur commencee mais pas fermee + objets importes = map importee (rien a generer : son parcours
+// se cree depuis sa route) ; avant, « Générer » refusait (boucle pas fermee) et Vérifier / Installer restaient grises
+const addedObjects = () => (decor?.added || []).some(g => !String(g.key).startsWith('imp:Createur'));  // import, bibliotheque, copies
+let objCourse = false;                                   // parcours cree depuis des morceaux de route (objets), route memorisee
+const importedWithoutBase = () => (hasImportedMap() || objCourse) && !creator?.generated && !(creator?.hasRoute && creator?.closed);
 const baseNotGenerated = () => !!creator?.genDirty && (!!creator.active || mapIsCreation()) && !importedWithoutBase();
 // voies IA en tout que le jeu charge (serveur ai_total_max : 36 sur les pistes creees, total d'origine si plus grand).
 // 2026-11-25 : T922 a 9 sections x 5 voies = 42 -> « OOM MP_LEVEL » au chargement ; la generation reste dessous

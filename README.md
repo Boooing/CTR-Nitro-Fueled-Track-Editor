@@ -10,7 +10,13 @@ Import your own map (OBJ / COLLADA / glTF) or **build one from scratch in the ed
 
 ---
 
-## What's new in v0.9.4
+## What's new in v0.9.5
+
+### Fixes
+- **Importing a map pack** no longer fails with "unknown sky" when the map uses the sky of a track you don't have (for example a custom track made on another PC). The track keeps its own sky and the import report says so; pick another sky in *Dressing › Ambiance*. Same for a sky made from an image, which is not stored in the pack.
+- **Track started from scratch, then built with imported or library objects**: if the paver road is not closed, *Generate* no longer stops with "First close the road loop". It offers to **create the course** from your road objects instead, and *Check*, *Install* and *Test* are no longer greyed out. With a closed loop, the base is generated as before.
+
+## What was new in v0.9.4
 
 ### Draw the road with points
 - New **✏ Curve** tab in the *Road* tool, next to *Driving* and *Pieces* (idea from GitHub issue #5): instead of driving the paver, the road follows a closed loop through points that you move in the 3D view.
@@ -510,6 +516,12 @@ Third-party: [three.js](https://threejs.org) (MIT, `ctr_tools/editor/vendor/thre
 Importe ta map (OBJ / COLLADA / glTF) ou **construis-la de zéro dans l'éditeur**, transforme-la en course jouable en quelques clics et ajoute-la au jeu comme **nouvelle piste** ou à la place d'une piste existante : IA, caisses, boosters, réapparitions, mini-carte, images de menu, ta propre musique, lumières et même téléporteurs.
 
 Ce dossier contient l'éditeur seul. **CTR Track Installer**, l'appli à part pour les joueurs, n'en fait pas partie.
+
+### Nouveautés de la v0.9.5
+
+#### Corrections
+- **Import d'un pack de maps** : il n'échoue plus avec « ciel inconnu » quand la map prend le ciel d'une piste que tu n'as pas (par exemple une piste créée sur un autre PC). La piste garde son propre ciel et le rapport d'import le signale ; choisis-en un autre dans *Habillage › Ambiance*. Pareil pour un ciel fait depuis une image, qui n'est pas dans le pack.
+- **Piste commencée de zéro, puis faite d'objets importés ou de la bibliothèque** : si la route du paveur n'est pas fermée, *Générer* ne s'arrête plus sur « Ferme d'abord la boucle de la route ». Il propose de **créer le parcours** depuis tes morceaux de route, et *Vérifier*, *Installer* et *Tester* ne sont plus grisés. Avec une boucle fermée, la base se génère comme avant.
 
 ### Nouveautés de la v0.9.4
 
