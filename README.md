@@ -10,7 +10,15 @@ Import your own map (OBJ / COLLADA / glTF) or **build one from scratch in the ed
 
 ---
 
-## What's new in v0.9.5
+## What's new in v0.9.6
+
+### Fixes
+- **Kart sinking into objects used as road** (for example big wooden planks from the library): to save game memory, the collision of scenery objects is simplified, and on a large object its top could end up almost 2 m below what you see. Any object the race course goes over now keeps its exact collision. Objects beside the track are still simplified.
+- **Importing a map pack**: the collision was computed before the pack's course was placed, so most objects could end up with no collision at all (26 of 30 on one pack). It is now computed again once the course is in place.
+- When you create or change the course of a map made of objects, their collision is rebuilt at the next save or install.
+- A track made before this version keeps its old collision until it is rebuilt: move an object slightly, *Save*, then *Install* again.
+
+## What was new in v0.9.5
 
 ### Fixes
 - **Importing a map pack** no longer fails with "unknown sky" when the map uses the sky of a track you don't have (for example a custom track made on another PC). The track keeps its own sky and the import report says so; pick another sky in *Dressing › Ambiance*. Same for a sky made from an image, which is not stored in the pack.
@@ -516,6 +524,14 @@ Third-party: [three.js](https://threejs.org) (MIT, `ctr_tools/editor/vendor/thre
 Importe ta map (OBJ / COLLADA / glTF) ou **construis-la de zéro dans l'éditeur**, transforme-la en course jouable en quelques clics et ajoute-la au jeu comme **nouvelle piste** ou à la place d'une piste existante : IA, caisses, boosters, réapparitions, mini-carte, images de menu, ta propre musique, lumières et même téléporteurs.
 
 Ce dossier contient l'éditeur seul. **CTR Track Installer**, l'appli à part pour les joueurs, n'en fait pas partie.
+
+### Nouveautés de la v0.9.6
+
+#### Corrections
+- **Kart enfoncé dans des objets posés en route** (par exemple de grandes planches de bois de la bibliothèque) : pour économiser la mémoire du jeu, la collision des objets de décor est simplifiée, et sur un grand objet son dessus pouvait se retrouver presque 2 m sous ce qu'on voit. Tout objet que la course traverse garde maintenant sa collision exacte. Les objets en bord de piste restent simplifiés.
+- **Import d'un pack de maps** : la collision était calculée avant de poser la course du pack, et la plupart des objets pouvaient se retrouver sans aucune collision (26 sur 30 sur un pack). Elle est maintenant recalculée une fois la course posée.
+- Quand tu crées ou changes le parcours d'une map faite d'objets, leur collision est refaite au prochain enregistrement ou à l'installation.
+- Une piste faite avant cette version garde son ancienne collision tant qu'elle n'est pas recalculée : déplace un objet de très peu, *Enregistre*, puis *Installe* à nouveau.
 
 ### Nouveautés de la v0.9.5
 

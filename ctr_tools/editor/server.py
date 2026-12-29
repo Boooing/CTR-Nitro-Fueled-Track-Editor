@@ -2538,6 +2538,10 @@ def save_track(req):
     if gain > 4096:
         report.append(f'fichiers compactes : {gain // 1024} Ko de blocs abandonnes retires')
     open(saved_path(ttr_file(track)), 'wb').write(ttr.to_bytes())
+    # course changee + objets ajoutes : leur collision depend des traces (loin : aucune ; dessous : exacte) -> refaite au
+    # prochain enregistrement / a l'installation (2026-12-30 : parcours cree depuis les objets apres les avoir poses)
+    if not same_file and any(isinstance(v, dict) and 'custom' in v for d in load_links(track).values() for v in d.values()):
+        defer_collision(track)
     return {'saved': [saved_path(race_file(track)), saved_path(ttr_file(track))], 'report': report}
 
 
@@ -7665,6 +7669,24 @@ def far_from_race(G, T, reach=DECOR_COLLISION_REACH):
     return True
 
 
+def under_race(G, T, margin=2 * 39.37):
+    """Un trace de course passe-t-il au-dessus / au travers de la boite (x, y) des triangles T ? (2026-12-30 : planches de
+    93 x 28 m posees en route, collision simplifiee sur 6 m -> dessus jusqu'a 1,9 m sous le bois, le kart s'enfoncait)"""
+    if G is None or not len(T):
+        return False
+    V = T.reshape(-1, 3)
+    lo, hi = V[:, :2].min(0) - margin, V[:, :2].max(0) + margin
+    c = G['cell']
+    i0, j0 = np.floor(lo / c).astype(int)
+    i1, j1 = np.floor(hi / c).astype(int)
+    for i in range(i0, i1 + 1):
+        for j in range(j0, j1 + 1):
+            P = G['cells'].get((i, j))
+            if P is not None and ((P[:, 0] >= lo[0]) & (P[:, 0] <= hi[0]) & (P[:, 1] >= lo[1]) & (P[:, 1] <= hi[1])).any():
+                return True
+    return False
+
+
 def add_custom_collision(ge, track, customs, mesh_index=None):
     """Collision des modeles importes (leur maillage, par surface) ajoutee au sol ; retourne (nb de triangles,
     noms des decors de fond ignores, nb de triangles avant simplification). Les grands triangles sont decoupes
@@ -7689,13 +7711,13 @@ def add_custom_collision(ge, track, customs, mesh_index=None):
         objs.append((cur['name'], info.get('surface', 'auto'), coarse, T, info.get('phys'), creator_ground))
     skipped = _background_objects(track, [(o[0], o[3]) for o in objs if o[1] == 'auto'])
     reach = float(light_settings(track).get('decor_reach', 100) or 0) * 39.37    # m -> po ; 0 : jamais retiree
-    G = race_point_grid(track) if reach > 0 else None
+    G = race_point_grid(track)                          # traces de course (None : pas lisibles)
     far = 0
     n_before = n_after = 0
     for name, surf, coarse, T, phys, keep in progress.items(objs, 'collision : découpage {i} / {n}', 0.4, 1.0):
         if name in skipped or not len(T):
             continue
-        if not keep and far_from_race(G, T, reach):             # loin de la piste : aucun kart ne le touche
+        if not keep and reach > 0 and far_from_race(G, T, reach):   # loin de la piste : aucun kart ne le touche
             far += 1
             n_before += len(T)
             continue
@@ -7704,7 +7726,7 @@ def add_custom_collision(ge, track, customs, mesh_index=None):
         if coarse:                                       # objet seme : grille a 1/COARSE_DIV de sa taille
             ext = float((T.reshape(-1, 3).max(0) - T.reshape(-1, 3).min(0)).max())
             c = max(c, min(COARSE_MAX, max(COARSE_MIN, ext / COARSE_DIV)))
-        if c > 0 and not is_flat(name, T):
+        if c > 0 and not is_flat(name, T) and not under_race(G, T):   # la course roule dessus : collision exacte
             T = simplify_tris(T, c)
         n_after += len(T)
         if not len(T):

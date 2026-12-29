@@ -905,6 +905,10 @@ def import_map(zf, folder, track, report):
         req, regen_ai = _race_request(track, mp, report)
         saved = S.save_track(req)['report']
         report += [l for l in saved[:-3] if str(l).startswith('caisses')] + saved[-3:]
+        # collision refaite d'apres la course du pack (2026-12-30 : calculee avant, avec l'ancienne course de la piste, les
+        # objets loin de celle-ci n'avaient aucune collision : 26 sur 30 pour le pack T915)
+        S.progress.step('collision de la course', 0.75)
+        report.append(S.sync_collision(track))
         S.progress.step('chutes et réapparitions', 0.8)
         try:
             report += S.auto_falls({'track': track, 'spacing': 50, 'killz': True, 'zones': True})['report']
