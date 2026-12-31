@@ -10,7 +10,18 @@ Import your own map (OBJ / COLLADA / glTF) or **build one from scratch in the ed
 
 ---
 
-## What's new in v0.9.6
+## What's new in v0.9.7
+
+### Importing a map: limits shown before the import (GitHub issue #7)
+- As soon as the folder is analysed, the import window shows the **in-game weight** of the map, before you click *Import*: models created, new textures, **files in the track's archive** compared with the limit at which the game crashes while loading, and **collision triangles** compared with the recommended maximum. Before, these limits only appeared in *Check*, after the import.
+- It also shows the **road length** compared with the 3 000 m limit of route creation. Above it, the window gives the maximum scale and offers to import at that scale.
+- Everything updates as you change the scale or the collision boxes (big triangles are split, so the collision grows with the scale).
+
+### Windows and menus
+- Every window, and the *View* and ☰ menus, now have a **× close button** in their corner (GitHub issue #8). It does the same as the window's *Cancel* or *Close* button.
+- The 3D view is no longer redrawn while a window is open, and the blur behind windows was removed: on some graphics cards the screen flickered and showed the map when the mouse moved over a window (GitHub issue #6).
+
+## What was new in v0.9.6
 
 ### Fixes
 - **Kart sinking into objects used as road** (for example big wooden planks from the library): to save game memory, the collision of scenery objects is simplified, and on a large object its top could end up almost 2 m below what you see. Any object the race course goes over now keeps its exact collision. Objects beside the track are still simplified.
@@ -524,6 +535,17 @@ Third-party: [three.js](https://threejs.org) (MIT, `ctr_tools/editor/vendor/thre
 Importe ta map (OBJ / COLLADA / glTF) ou **construis-la de zéro dans l'éditeur**, transforme-la en course jouable en quelques clics et ajoute-la au jeu comme **nouvelle piste** ou à la place d'une piste existante : IA, caisses, boosters, réapparitions, mini-carte, images de menu, ta propre musique, lumières et même téléporteurs.
 
 Ce dossier contient l'éditeur seul. **CTR Track Installer**, l'appli à part pour les joueurs, n'en fait pas partie.
+
+### Nouveautés de la v0.9.7
+
+#### Import d'une map : limites affichées avant l'import (signalement GitHub n°7)
+- Dès l'analyse du dossier, la fenêtre d'import montre le **poids de la map en jeu**, avant de cliquer sur *Importer* : modèles créés, textures nouvelles, **fichiers dans l'archive de la piste** comparés à la limite où le jeu plante au chargement, et **triangles de collision** comparés au maximum conseillé. Avant, ces limites n'apparaissaient qu'à *Vérifier*, après l'import.
+- Elle montre aussi la **longueur de la route** comparée à la limite de 3 000 m de la création du parcours. Au-delà, la fenêtre donne l'échelle maxi et propose d'importer à cette échelle.
+- Tout se met à jour quand tu changes l'échelle ou les cases de collision (les grands triangles sont découpés : la collision grandit avec l'échelle).
+
+#### Fenêtres et menus
+- Chaque fenêtre, ainsi que les menus *Affichage* et ☰, a maintenant un **bouton × de fermeture** dans son coin (signalement GitHub n°8). Il fait comme le bouton *Annuler* ou *Fermer* de la fenêtre.
+- La vue 3D n'est plus redessinée pendant qu'une fenêtre est ouverte, et le flou derrière les fenêtres est retiré : sur certaines cartes graphiques, l'écran sautait et montrait la map quand la souris bougeait sur une fenêtre (signalement GitHub n°6).
 
 ### Nouveautés de la v0.9.6
 

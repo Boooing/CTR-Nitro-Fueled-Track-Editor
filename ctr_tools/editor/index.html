@@ -481,7 +481,14 @@
   #dispmenu label:hover, #dctx .ctxi:hover { background:var(--hover); }
   #dispmenu details.dsec > summary { font-family:var(--disp); font-stretch:semi-condensed; font-size:13px; color:#aeb5dc; }
   /* -- fenetres (overlays construits dans le JS : cadre .card dans un fond plein ecran) -- */
-  div[style*="inset: 0px"][style*="z-index"] { background:#04071ad0 !important; backdrop-filter:blur(2px) saturate(.8); }
+  div[style*="inset: 0px"][style*="z-index"] { background:#04071ad8 !important; }   /* sans flou (GitHub n°6) */
+  div[style*="inset: 0px"] > .card { position:relative; }
+  div[style*="inset: 0px"] > .card > .xclose { position:sticky; float:right; top:0; margin:-10px -12px 0 8px; z-index:2; }
+  .xclose { width:26px; height:26px; padding:0 !important; line-height:1; font-size:18px; background:transparent !important; border:0 !important;
+    color:var(--muted); border-radius:4px; cursor:pointer; box-shadow:none !important; }
+  .xclose:hover { background:var(--hover) !important; color:var(--text); }
+  .mxrow { display:flex; justify-content:flex-end; margin:-2px 0 2px; }
+  #dispmenu .mxrow + details.dsec { border-top:0; }
   div[style*="inset: 0px"] > .card { background:var(--panel) !important; border:1px solid #2e3866 !important; border-top:3px solid var(--accent) !important;
     border-radius:6px !important; box-shadow:0 30px 70px #000d, 0 0 0 1px #0008; padding:16px 18px 14px; }
   div[style*="inset: 0px"] > .card > div:first-child > b:first-child, div[style*="inset: 0px"] > .card > b:first-child {
@@ -1170,8 +1177,12 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
   gfxLost = false; gfxScale = Math.min(gfxScale, 0.6); applyViewSize(); gfxPoke();
   status('Affichage 3D repris, en résolution réduite. Si l’écran clignote encore : Affichage › « Mode PC modeste ».', 'ok');
 });
+// fenetre ouverte par-dessus tout (fond sombre plein ecran) : la vue 3D, cachee, n'est plus redessinee (GitHub n°6,
+// 2026-12-31 : chaque mouvement de souris sur une fenetre la redessinait a 60 images/s sous le fond, et l'ecran
+// sautait en montrant la map sur certaines cartes graphiques)
+const modalOpen = () => !!document.querySelector('body > div[style*="inset: 0px"][style*="z-index"]');
 function gfxShouldRender(t) {
-  if (gfxLost) return false;
+  if (gfxLost || modalOpen()) return false;
   const animating = tour || flyPreview || creator?.active || ($('vanim')?.checked && animGroup.children.some(m => m.userData.play?.data && m.visible))
     || (weatherFx && weatherFx.group.visible);
   const idle = !animating && t - gfxActivity > 1500 && $('vidle')?.checked !== false;   // decoche : jamais au repos
@@ -9011,6 +9022,7 @@ $('dfolder').onclick = () => {
         <option value="absolute">coordonnées de l'OBJ = coordonnées du jeu</option></select></label>
       <label>Mètres par unité de l'OBJ<input id="fscale" type="number" step="any" value="1" style="${field}"></label>
       <div id="froad" style="font-size:12px;color:var(--muted);margin:-4px 0 8px"></div>
+      <div id="fweight" style="font-size:12px;color:var(--muted);margin:-4px 0 8px"></div>
       <label>Axe vertical<select id="fup" style="${field}"><option value="y">Y (export Blender par défaut)</option><option value="z">Z</option></select></label>
       <label>Taille des textures<select id="ftsize" style="${field}"><option value="auto">1024, et 512 pour le décor de fond (conseillé)</option>
         <option value="512">tout en 512 (map plus légère)</option><option value="1024">tout en 1024</option></select></label>
@@ -9036,7 +9048,42 @@ $('dfolder').onclick = () => {
     q('#froad').innerHTML = rw ? `<b style="color:${rw < 30 || rw > 70 ? 'var(--err)' : 'var(--ok)'}">Route (${esc(scan.road_material)}) : ${rw.toFixed(0)} m de large</b>`
               + ` avec cette échelle (une route CTR : 30 à 70 m ; proposé : ${scan.scale}).`
             : `Échelle proposée ${esc(scan.scale_reason || '')}. Vérifie après l'import qu'une route fait 30 à 70 m de large.`;
+    // longueur de la route et limite de la creation du parcours, des le choix de l'echelle (GitHub n°7, 2026-12-31) :
+    // l'erreur « route géante » n'arrivait qu'a la creation du parcours, apres un import long
+    const rl = scan.road_extent_raw ? scan.road_extent_raw * sc : null;
+    if (rl) q('#froad').innerHTML += `<br><b style="color:${rl > scan.road_max_m ? 'var(--err)' : 'var(--ok)'}">Route : ${rl.toFixed(0)} m d'un bout à l'autre`
+      + ` (limite : ${scan.road_max_m} m)</b>` + (rl > scan.road_max_m ? ` — trop grande : la création du parcours sera refusée. Échelle maxi : ${maxScale()}.` : '');
+    showWeight();
   };
+  // poids en jeu de l'import, avant l'import (GitHub n°7, 2026-12-31 ; avant : seulement a « Vérifier ») : fichiers de
+  // l'archive (charge : le jeu plante au-dela de la limite), modeles crees, triangles de collision a cette echelle
+  // (decoupes comme subdivide_tri), d'apres scan.weight (serveur : _import_weight)
+  const importWeight = () => {
+    const w = scan?.weight; if (!w) return null;
+    const inch = parseFloat(q('#fscale').value || 1) * 39.37, used = scan.materials.filter(m => w.edges[m.name]);
+    let coll = 0;
+    for (const m of used) if (m.collision || m.wall)
+      for (const [e, c] of w.edges[m.name]) { const n = Math.min(w.subdiv_max, Math.max(1, Math.ceil(e * inch / w.max_edge))); coll += c * n * n; }
+    const tex = new Set(used.filter(m => !m.wall && m.texture && !m.texture_known).map(m => m.texture)).size
+      + used.filter(m => !m.wall && !m.texture).length;                                 // couleur unie : une texture chacune
+    const files = w.files_now == null ? null : w.files_now + w.models + 3 * tex;
+    return { coll, tex, files, load: files == null ? null : Math.round(100 * files / w.files_max) };
+  };
+  const showWeight = () => {
+    const r = importWeight(), w = scan?.weight, el = q('#fweight');
+    if (!r) { el.textContent = ''; return; }
+    const nb = v => v.toLocaleString('fr-FR'), col = (bad, warn) => bad ? 'var(--err)' : warn ? 'var(--accent)' : 'var(--ok)';
+    const over = r.load != null && r.load >= 100, near = r.files != null && r.files >= w.files_ok, heavy = r.coll > w.collision_budget;
+    el.innerHTML = `<b style="color:${col(over, near || heavy)}">Poids en jeu après l'import</b> : `
+      + `<span>${nb(w.models)} modèles, ${nb(r.tex)} texture(s) nouvelle(s)</span>`
+      + (r.files != null ? ` · <b style="color:${col(over, near)}">${nb(r.files)} fichiers / ${nb(w.files_max)} (charge ${r.load} %)</b>` : '')
+      + ` · <b style="color:${col(false, heavy)}">collision jusqu'à ${nb(r.coll)} triangles / ${nb(w.collision_budget)}</b>`
+      + (over ? '<br><span>Trop de fichiers : le jeu plantera au chargement. Décoche des éléments (objets, décor de fond) ou importe moins de matériaux différents.</span>'
+         : near ? '<br><span>Proche de la limite de fichiers : à essayer en jeu.</span>' : '')
+      + (heavy ? '<br><span>Collision lourde : décoche la collision du décor de fond ou des objets loin de la route, ou réduis l\'échelle (les grands triangles sont découpés).</span>' : '');
+  };
+  // echelle maxi : route a la limite de la creation du parcours, arrondie vers le bas a 3 chiffres
+  const maxScale = () => { const v = scan.road_max_m / scan.road_extent_raw, p = 10 ** (Math.floor(Math.log10(v)) - 2); return +(Math.floor(v / p) * p).toPrecision(3); };
   q('#fscale').oninput = showSize; q('#fup').onchange = showSize;
   const renderMats = () => {
     const n = scan.materials.filter(m => m.collision || m.wall).reduce((a, m) => a + m.triangles, 0);
@@ -9051,6 +9098,7 @@ $('dfolder').onclick = () => {
     q('#fmats').querySelectorAll('.fcol').forEach(c => c.onchange = () => { scan.materials[+c.dataset.i].collision = c.checked; renderMats(); });
     q('#fmats').querySelectorAll('.falpha').forEach(c => c.onchange = () => { scan.materials[+c.dataset.i].alpha = c.checked; });
     q('#fmats').querySelectorAll('.fwall').forEach(c => c.onchange = () => { scan.materials[+c.dataset.i].wall = c.checked; renderMats(); });
+    showWeight();
   };
   q('#fall').onclick = () => { scan.materials.forEach(m => m.collision = true); renderMats(); };
   q('#fnone').onclick = () => { scan.materials.forEach(m => m.collision = false); renderMats(); };
@@ -9099,7 +9147,7 @@ $('dfolder').onclick = () => {
     q('#finfo').textContent = 'Analyse…';
     const tok = ++scanTok;                                  // analyse relancee entre-temps : reponse ignoree
     try {
-      const r = await api('/api/folder_scan', { folder: q('#ffold').value.trim(), files: selFiles,
+      const r = await api('/api/folder_scan', { track, folder: q('#ffold').value.trim(), files: selFiles,
                                                  objects: selObjects ? [...selObjects] : undefined });
       if (tok !== scanTok) return;
       scan = r;
@@ -9138,6 +9186,15 @@ $('dfolder').onclick = () => {
     // echelle qui donne une route absurde (ex. 1 au lieu de 0,1 : map de 4 km, editeur bloque) : confirmation
     const sc = parseFloat(q('#fscale').value || 1), rw = scan.road_width_raw ? scan.road_width_raw * sc : null;
     let force = false;
+    const iw = importWeight();
+    if (iw?.load >= 100 && !(await ask(`Après cet import, la piste aurait ${iw.files} fichiers pour une limite de ${scan.weight.files_max} (charge ${iw.load} %) : `
+                                       + `le jeu plantera au chargement. Importer quand même ?`))) return;
+    if (scan.road_extent_raw && scan.road_extent_raw * sc > scan.road_max_m) {
+      const c = await choose(`Avec l'échelle ${sc}, la route ferait ${(scan.road_extent_raw * sc).toFixed(0)} m d'un bout à l'autre : au-delà de ${scan.road_max_m} m, `
+                             + `la création du parcours est refusée et la map est très lente à enregistrer.`, [`Importer à l'échelle ${maxScale()}`]);
+      if (c !== 0) return;
+      q('#fscale').value = maxScale(); showSize(); q('#fyes').click(); return;
+    }
     if (rw && (rw < 15 || rw > 140)) {
       if (!(await ask(`Avec l'échelle ${sc}, la route ferait ${rw.toFixed(0)} m de large (une route CTR : 30 à 70 m ; échelle proposée : ${scan.scale}). `
                       + `Une map trop grande rend la création du parcours, la collision et l'enregistrement extrêmement lents. Importer quand même ?`))) return;
@@ -11220,6 +11277,39 @@ function buildMenu(items, createOk = false) {
 }
 function closeMenus() { document.querySelectorAll('#menubar .mb').forEach(m => { m.classList.remove('open'); m.querySelector('.mdrop')?.remove(); }); }
 function openMenu(mb, items) { closeMenus(); mb.classList.add('open'); mb.appendChild(buildMenu(items)); }
+// ---- bouton × des fenetres et des menus (GitHub n°8, 2026-12-31) ------------------------------------------------
+// menus Affichage et ☰ : une ligne en haut avec × (pas sur Fichier / Edition / Ajouter / Piste / Aide : retire a la
+// demande de l'utilisateur, 2026-12-31)
+function addMenuX(menu, close) {
+  if (menu.querySelector(':scope > .mxrow')) return;
+  const row = document.createElement('div'); row.className = 'mxrow';
+  row.innerHTML = '<button class="xclose" title="Fermer">×</button>';
+  row.firstChild.onclick = e => { e.stopPropagation(); close(); };
+  menu.prepend(row);
+}
+addMenuX($('dispmenu'), () => { $('dispmenu').hidden = true; });
+addMenuX($('moremenu'), () => { $('moremenu').hidden = true; });
+// fenetre (fond sombre plein ecran + cadre .card) : × en haut a droite = son bouton Annuler / Fermer / Plus tard
+// (meme effet, la fenetre fait son menage et sa promesse repond), a defaut son seul bouton, a defaut elle est retiree
+function closeOverlay(ov) {
+  const card = ov.querySelector(':scope > .card') || ov;
+  const btns = [...card.querySelectorAll('button')].filter(b => b.offsetParent && !b.disabled && !b.classList.contains('xclose'));
+  const b = card.querySelector('[data-c="-1"]') || btns.find(b => /(no\d*|cancel|close)$/i.test(b.id)) || (btns.length === 1 ? btns[0] : null);
+  if (b) b.click(); else ov.remove();
+}
+function addOverlayX(ov, tries = 0) {
+  const card = ov.querySelector(':scope > .card');
+  if (!card) { if (tries < 5 && ov.isConnected) setTimeout(() => addOverlayX(ov, tries + 1), 50); return; }  // contenu pose apres coup
+  if (card.querySelector(':scope > .xclose')) return;
+  // fenetre qui a deja son × (titre avec bouton Fermer) : pas de second
+  if ([...card.querySelectorAll('button')].some(b => /^[×✕]$/.test(b.textContent.trim()) || b.querySelector('use[href="#i-x"]'))) return;
+  const x = document.createElement('button'); x.className = 'xclose'; x.title = 'Fermer'; x.textContent = '×';
+  x.onclick = e => { e.stopPropagation(); closeOverlay(ov); };
+  card.prepend(x);
+}
+new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes)
+  if (n.nodeType === 1 && n.matches('div[style*="inset: 0px"][style*="z-index"]')) addOverlayX(n); })
+  .observe(document.body, { childList: true });
 for (const [name, items] of MENUS) {
   const mb = document.createElement('div'); mb.className = 'mb';
   const b = document.createElement('button'); b.textContent = name; mb.appendChild(b);

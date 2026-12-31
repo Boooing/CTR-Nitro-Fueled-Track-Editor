@@ -7102,11 +7102,11 @@ def _road_scale_calc(sel, up=None):
         width = 2 * float(np.median(route_gen.depth(road)[sk])) * cell if sk.any() else 0.0
         # une route : bien plus longue que large (pas un panneau, une ligne de depart...)
         if width > 0 and float(ext.max()) >= 8 * width and (best is None or area > best[0]):
-            best = (area, m, width)
+            best = (area, m, width, float(ext.max()))
     if best is None:
         return None
-    _, m, width = best
-    return _nice(ROAD_WIDTH_TARGET / width), m, width
+    _, m, width, length = best
+    return _nice(ROAD_WIDTH_TARGET / width), m, width, length
 
 
 def folder_scan(req):
@@ -7134,6 +7134,9 @@ def folder_scan(req):
     roads = [e[0] for m, e in ext.items() if re.search(r'road', m, re.I) and summ['triangles'].get(m, 0) >= 200]
     ref = max(roads) if roads else float(np.median([e[0] for e in ext.values()] or [1.0])) * 2
     mats = []
+    # images deja importees sur cette piste (reutilisees : aucun fichier de plus, voir create_texture)
+    known = {os.path.normcase(i['source'][0]) for i in (custom_textures(req['track']) if req.get('track') else {}).values()
+             if isinstance(i, dict) and i.get('source') and i['source'][0] != 'couleur'}
     for name, n in progress.items(sorted(summ['triangles'].items(), key=lambda kv: -kv[1]),
                                   'transparence des textures {i} / {n}', 0.4, 0.75):
         info = mtl.get(name, {})
@@ -7142,6 +7145,7 @@ def folder_scan(req):
         background = horiz > 3 * ref and height > 0.03 * horiz
         mats.append({'name': name, 'triangles': n, 'texture': os.path.basename(tex) if tex else None,
                      'texture_missing': info.get('texture') if info.get('texture') and not tex else None,
+                     'texture_known': bool(tex) and os.path.normcase(os.path.abspath(tex)) in known,
                      'color': info.get('color'), 'background': background,
                      'collision': not NO_COLLISION_HINT.search(name) and not background,
                      # glTF alphaMode OPAQUE : canal alpha de l'image ignore (alpha False dans le materiau)
@@ -7155,7 +7159,7 @@ def folder_scan(req):
     return {'folder': folder, 'objs': objs, 'obj': obj, 'files': files, 'elements': elements,
             'objects': chosen, 'auto_excluded': sel['excluded'], 'materials': mats, 'vertices': summ['vertices'],
             'triangles': sum(summ['triangles'].values()), 'bounds': summ['bounds'], 'images': images,
-            'up': up, **_scale_info(sel, summ['bounds'], up)}
+            'up': up, **_scale_info(sel, summ['bounds'], up), 'weight': _import_weight(sel, req.get('track'))}
 
 
 _alpha_cache = {}
@@ -7174,11 +7178,57 @@ def _image_alpha(path):
 def _scale_info(sel, bounds, up):
     rs = _road_scale(sel)
     if rs:
-        scale, mat, width = rs
-        return {'scale': scale, 'road_width_raw': width, 'road_material': mat,
-                'scale_reason': f"d'après la route ({mat})"}
+        scale, mat, width, length = rs
+        # etendue de la route (unites du fichier) et limite de la creation du parcours (GitHub n°7, 2026-12-31) :
+        # la page montre des le choix de l'echelle si la route depassera la limite, au lieu de l'erreur « route
+        # geante » a la creation du parcours
+        return {'scale': scale, 'road_width_raw': width, 'road_material': mat, 'road_extent_raw': length,
+                'road_max_m': round(route_gen.MAX_EXTENT / 39.37), 'scale_reason': f"d'après la route ({mat})"}
     return {'scale': _suggest_scale(bounds, up),
             'scale_reason': "d'après la taille de la scène (~500 m de côté ; pas de matériau « road » assez grand)"}
+
+
+def _import_weight(sel, track):
+    """Poids d'un import en jeu, calcule a l'analyse (GitHub n°7, 2026-12-31 : la limite n'apparaissait qu'a Verifier,
+    apres l'import) : modeles crees (un par couple objet / materiau, decoupe au-dela de MAX_MODEL_VERTS sommets, comme
+    groups_from_arrays), et par materiau l'histogramme de l'arete la plus longue de ses triangles (unites du fichier) :
+    la page en deduit, pour chaque echelle, les triangles de collision apres decoupe (subdivide_tri). Fichiers de la
+    piste aujourd'hui (weight_live) : la page y ajoute modeles + 3 fichiers par texture nouvelle."""
+    models, edges = 0, defaultdict(list)
+    for pt in sel['parts']:
+        A = pt['src']['A']
+        order = np.argsort(A['gid'], kind='stable')
+        bounds = np.searchsorted(A['gid'][order], np.arange(len(A['groups']) + 1))
+        V = np.asarray(A['V'], np.float64)
+        for g in _part_groups(pt):
+            F = A['C'][order[bounds[g]:bounds[g + 1]]]
+            if not len(F):
+                continue
+            nv = len(np.unique(F.reshape(-1, 3), axis=0))
+            models += max(1, -(-nv // MAX_MODEL_VERTS))
+            T = V[F[:, :, 0]]
+            m = A['groups'][g][1]
+            edges[pt['ren'].get(m, m)].append(np.linalg.norm(T - T[:, [1, 2, 0]], axis=2).max(1))
+    hist = {}
+    for m, chunks in edges.items():
+        e = np.concatenate(chunks)
+        e = e[e > 0]
+        if not len(e):
+            continue
+        lo, hi = float(e.min()), float(e.max())
+        if hi <= lo * 1.0001:
+            hist[m] = [[hi, int(len(e))]]
+            continue
+        b = np.geomspace(lo, hi, 33)
+        c, _ = np.histogram(e, b)
+        hist[m] = [[float(b[i + 1]), int(c[i])] for i in range(32) if c[i]]      # borne haute : estimation par exces
+    try:
+        files_now = weight_live(track)['files'] if track else None
+    except Exception:  # noqa: BLE001 - piste illisible : estimation sans la piste
+        files_now = None
+    return {'models': models, 'edges': hist, 'files_now': files_now, 'files_max': LOAD_LIMIT['files'],
+            'files_ok': FILES_OK, 'collision_budget': COLLISION_BUDGET, 'max_edge': MAX_COLLISION_EDGE,
+            'subdiv_max': SUBDIV_MAX}
 
 
 ROAD_WIDTH_OK = (15.0, 140.0)  # m : largeur de route acceptee a l'import (une route CTR : 30 a 70 m)
@@ -7191,11 +7241,16 @@ def _check_import_scale(sel, req):
     rs = None if req.get('force') else _road_scale(sel, req.get('up', 'y'))
     if not rs:
         return
-    proposed, mat, width = rs
-    w = width * float(req.get('scale', 39.37)) / 39.37
+    proposed, mat, width, length = rs
+    sc = float(req.get('scale', 39.37))
+    w = width * sc / 39.37
     if not ROAD_WIDTH_OK[0] <= w <= ROAD_WIDTH_OK[1]:
         raise ValueError(f'echelle douteuse : la route ({mat}) ferait {w:.0f} m de large (une route CTR : 30 a 70 m). '
                          f'Echelle proposee : {proposed} m par unite.')
+    if length * sc > route_gen.MAX_EXTENT:              # refusee plus tard par la creation du parcours (GitHub n°7)
+        raise ValueError(f'map trop grande : la route ({mat}) ferait {length * sc / 39.37:.0f} m d\'un bout a l\'autre '
+                         f'(limite : {route_gen.MAX_EXTENT / 39.37:.0f} m). Echelle maxi : '
+                         f'{route_gen.MAX_EXTENT / length / 39.37:.3g} m par unite.')
 
 
 def import_folder(req):
